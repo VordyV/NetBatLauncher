@@ -24,7 +24,7 @@ dependencies = [
     "tortoise-orm[asyncmy] (>=1.1.8,<2.0.0)",
     "cryptography (==44.0.2)",
     "nuitka (>=4.2.2,<5.0.0)",
-    "starlette-admin (>=1.0.2,<2.0.0)",
+    "starlette-admin[tinymce] (>=1.0.4,<2.0.0)",
     "bcrypt (>=5.0.0,<6.0.0)",
     "python-multipart (>=0.0.32,<0.0.33)",
     "opengsq (>=3.7.0,<4.0.0)",
