@@ -2,7 +2,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import Field
-from .schemes import ResponseFile, ResponseGameFilesManifest, GameServers, GameClients, Games, Game, GameMods, GameMod, GameClient, ManifestTask, GameDisclaimer
+from .schemes import ResponseFile, ResponseGameFilesManifest, GameServers, GameClients, Games, Game, GameMods, GameMod, GameClient, ManifestTask, GameDisclaimer, NewsResponse, NewsData, NewsImageData
 from .language import Language
 from .server_status import ServerStatus
 from .storage import StorageObjectType
@@ -174,3 +174,13 @@ async def games_servers_num_players(ctx: CtxField, client: GameClientField) -> i
 @router.get("/games/servers/numplayers/all")
 async def games_servers_num_players_all(ctx: CtxField) -> int:
 	return sum(ctx.core.player_count.values())
+
+
+@router.get("/news", response_model=list[NewsResponse], description="Get news for the selected language")
+async def news_read(ctx: CtxField, langcode: Language = Language.en) -> list[NewsResponse]:
+	news = await ctx.core.news_service.get_all(langcode)
+	result = []
+	for item in news:
+		image_url = str(ctx.request.url_for("admin:file", storage=item.image.storage, path=item.image.key)) if item.image else None
+		result.append(NewsResponse(id=item.id, title=item.title, text=item.text, account_name=item.account_name, created_at=item.created_at, modified=item.modified, image=image_url))
+	return result
