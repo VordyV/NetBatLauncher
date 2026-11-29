@@ -59,7 +59,7 @@ class GameModel(Model):
 	def __admin_repr__(self, request) -> str: return self.name
 
 class GameMLTextModel(MultiLangText):
-	game = fields.ForeignKeyField("models.GameModel", unigue=True)
+	game = fields.ForeignKeyField("models.GameModel")
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_game_mlt"
@@ -165,7 +165,7 @@ class NewsModel(Model):
 		table=f"{_PREFIX_MODEL}_news"
 
 class NewsMLTextModel(MultiLangText):
-	news = fields.ForeignKeyField("models.NewsModel", unigue=True)
+	news = fields.ForeignKeyField("models.NewsModel")
 	title = fields.CharField(max_length=128)
 
 	class Meta:
