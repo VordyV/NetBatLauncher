@@ -31,6 +31,7 @@ from zoneinfo import ZoneInfo
 import aiofiles
 import asyncio
 from pathlib import Path
+from jinja2 import FileSystemLoader
 import os
 
 
@@ -53,12 +54,12 @@ class Tessellock:
 		gc_invalid_account_permissions: timedelta = timedelta(minutes=1),
 		gc_invalid_account_groups: timedelta = timedelta(minutes=1),
 		gc_invalid_group_permissions: timedelta = timedelta(minutes=1),
+		additional_template_paths: list[FileSystemLoader] | None = None
 	):
 		self.__dev_mode = dev_mode
 		self.__fa_app = fa_app
 		current_dir = Path(__file__).resolve().parent
-		print(os.path.join(current_dir, "resources", "static"))
-		self.__admin_panel = Admin(title=admin_panel_title, auth_provider=TessellockAuthProvider(self), secret_key=secret_key, static_dir=os.path.join(current_dir, "resources", "static"), templates_dir=os.path.join(current_dir, "resources", "templates"))
+		self.__admin_panel = Admin(title=admin_panel_title, auth_provider=TessellockAuthProvider(self), secret_key=secret_key, static_dir=os.path.join(current_dir, "resources", "static"), templates_dir=os.path.join(current_dir, "resources", "templates"), additional_loaders=additional_template_paths)
 		self.__prefix = prefix
 		self.__timezone = timezone
 		self.__oauth2_providers: dict[str, type[BaseOAuth2Provider]] = {}
