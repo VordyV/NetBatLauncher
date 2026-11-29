@@ -2,6 +2,7 @@ from pydantic import BaseModel
 from datetime import datetime
 
 class ResponseFile(BaseModel):
+	ident: str
 	checksum_sha256: str
 	url: str
 	path: str
@@ -92,3 +93,14 @@ class NewsResponse(BaseModel):
 	created_at: datetime
 	modified: datetime
 	image: str | None = None
+
+class ManifestFileData(BaseModel):
+	ident: str
+	checksum_sha256: str
+	path: str
+	size: int
+
+class FileDownloadData(BaseModel):
+	filename: str
+	path: str
+	storage: str
