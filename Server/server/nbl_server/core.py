@@ -32,6 +32,7 @@ class NetBatLauncherServer:
 		self.__storage_task_service = StorageTaskService(self)
 		self.__game_disclaimer_service = GameDisclaimerService(self)
 		self.__news_service = NewsService(self)
+		self.__file_service = FileService(self)
 		self.__storages = {
 			"local": LocalStorage
 		}
@@ -110,6 +111,9 @@ class NetBatLauncherServer:
 
 	@property
 	def news_service(self) -> NewsService: return self.__news_service
+
+	@property
+	def file_service(self) -> FileService: return self.__file_service
 
 	async def _service_exception_handler(self, request: Request, exc: ServiceException) -> JSONResponse:
 		status_code = 404 if isinstance(exc, NotFoundSException) else 400
