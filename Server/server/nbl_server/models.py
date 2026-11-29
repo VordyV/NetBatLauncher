@@ -68,6 +68,7 @@ class StorageTaskModel(Model):
 	ident = fields.CharField(max_length=64, unique=True, index=True)
 	status = fields.IntEnumField(StorageTaskStatus)
 	error = fields.CharField(max_length=255, null=True)
+	created_at = fields.DatetimeField(db_default=fields.Now())
 	traceback = fields.TextField(null=True)
 
 	class Meta:
@@ -133,43 +134,6 @@ class GameModModel(Model):
 	class Meta:
 		table=f"{_PREFIX_MODEL}_game_mod"
 
-class AccountModel(Model):
-	id = fields.IntField(primary_key=True)
-	ident = fields.UUIDField(unique=True, default=uuid.uuid4, index=True)
-	name = fields.CharField(max_length=128)
-	photo_url = fields.CharField(max_length=255, null=True)
-	steam_url = fields.CharField(max_length=255, null=True)
-	steam_id = fields.CharField(max_length=128, unique=True, index=True, null=True)
-	created_at = fields.DatetimeField(db_default=fields.Now())
-	modified = fields.DatetimeField(auto_now=True)
-	active = fields.BooleanField(default=True)
-	op = fields.BooleanField(default=False)
-	permissions = fields.JSONField(default=[])
-	password = fields.CharField(max_length=255, null=True)
-
-	class Meta:
-		table=f"{_PREFIX_MODEL}_account"
-
-	def __admin_repr__(self, request) -> str: return f"{self.name}"
-
-def get_token(): return os.urandom(32).hex()
-
-class SessionAccountModel(Model):
-	id = fields.IntField(primary_key=True)
-	account = fields.ForeignKeyField("models.AccountModel", on_delete=fields.CASCADE)
-	token = fields.CharField(max_length=64, default=get_token, index=True)
-	created_at = fields.DatetimeField(db_default=fields.Now())
-	last_access = fields.DatetimeField(db_default=fields.Now())
-	address = fields.CharField(max_length=15)
-	agent = fields.CharField(max_length=128)
-
-	class Meta:
-		table=f"{_PREFIX_MODEL}_session_account"
-
-	async def __admin_repr__(self, request) -> str:
-		await self.fetch_related("account")
-		return f"{self.account.name}"
-
 class ManifestFileDownloadSession(Model):
 	id = fields.IntField(primary_key=True)
 	ident = fields.UUIDField(unique=True, default=uuid.uuid4, index=True)
@@ -186,20 +150,6 @@ class ManifestFileDownloadSession(Model):
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_mfds"
-
-class ChronicleModel(Model):
-	id = fields.IntField(primary_key=True)
-	ident = fields.UUIDField(unique=True, default=uuid.uuid4, index=True)
-	account_executor_uuid = fields.UUIDField(index=True)
-	account_target_uuid = fields.UUIDField(index=True, null=True)
-	action_desc = fields.CharField(max_length=255, null=True)
-	action_type = fields.IntField()
-	created_at = fields.DatetimeField(db_default=fields.Now())
-	address = fields.CharField(max_length=15)
-	agent = fields.CharField(max_length=128)
-
-	class Meta:
-		table=f"{_PREFIX_MODEL}_chronicle"
 
 class NewsModel(Model):
 	id = fields.IntField(primary_key=True)
