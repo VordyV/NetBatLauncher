@@ -1,4 +1,5 @@
 from pydantic import BaseModel
+from datetime import datetime
 
 class ResponseFile(BaseModel):
 	checksum_sha256: str
@@ -69,3 +70,25 @@ class ManifestTask(BaseModel):
 
 class GameDisclaimer(BaseModel):
 	text: str
+
+class NewsImageData(BaseModel):
+	storage: str
+	key: str
+
+class NewsData(BaseModel):
+	id: str
+	title: str
+	text: str
+	account_name: str
+	created_at: datetime
+	modified: datetime
+	image: NewsImageData | None = None
+
+class NewsResponse(BaseModel):
+	id: str
+	title: str
+	text: str
+	account_name: str
+	created_at: datetime
+	modified: datetime
+	image: str | None = None
