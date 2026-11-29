@@ -4,12 +4,13 @@ from .storage_task_status import StorageTaskStatus
 from tortoise.models import Model
 from tortoise import fields
 from .language import Language
+from html import escape
 
 _PREFIX_MODEL = "nbl"
 
 class MultiLangText(Model):
 	id = fields.IntField(primary_key=True)
-	lang_code = fields.CharEnumField(Language)
+	lang_code = fields.CharEnumField(Language, unique=True)
 	text = fields.TextField()
 
 	class Meta:
@@ -153,8 +154,9 @@ class ManifestFileDownloadSession(Model):
 
 class NewsModel(Model):
 	id = fields.IntField(primary_key=True)
-	account = fields.ForeignKeyField("models.AccountModel", on_delete=fields.NO_ACTION)
-	name = fields.CharField(max_length=128)
+	ident = fields.UUIDField(unique=True, default=uuid.uuid4, index=True)
+	account = fields.ForeignKeyField("models.AccountModel", null=True, on_delete=fields.NO_ACTION)
+	account_name = fields.CharField(max_length=32)
 	created_at = fields.DatetimeField(db_default=fields.Now())
 	modified = fields.DatetimeField(auto_now=True)
 	image = fields.JSONField(null=True)
@@ -164,6 +166,7 @@ class NewsModel(Model):
 
 class NewsMLTextModel(MultiLangText):
 	news = fields.ForeignKeyField("models.NewsModel", unigue=True)
+	title = fields.CharField(max_length=128)
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_news_mlt"
