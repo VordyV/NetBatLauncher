@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<OutputType>WinExe</OutputType>
-		<TargetFramework>net10.0</TargetFramework>
+		<TargetFramework>net10.0-windows</TargetFramework>
 		<AssemblyName>NetBat2142</AssemblyName>
 		<RootNamespace>NBLApp</RootNamespace>
 		<ApplicationIcon>Assets\NetBat2142log2.ico</ApplicationIcon>
