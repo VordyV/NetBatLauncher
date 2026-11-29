@@ -7,7 +7,7 @@ from tortoise import Tortoise
 from .views import router
 from .services import *
 from .models import *
-from .admin_panel_views import GameAPView, FileManifestAPView, StorageTaskAPView, FileAPView, GameModAPView, GameClientAPView, GameServerAPView, GameServerDataAPView
+from .admin_panel_views import GameAPView, FileManifestAPView, StorageTaskAPView, FileAPView, GameModAPView, GameClientAPView, GameServerAPView, GameServerDataAPView, NewsAPView
 from .storage import LocalStorage, Storage
 from jinja2 import FileSystemLoader
 from pathlib import Path
@@ -31,6 +31,7 @@ class NetBatLauncherServer:
 		self.__manifest_download_session_service = ManifestDownloadSessionService(self)
 		self.__storage_task_service = StorageTaskService(self)
 		self.__game_disclaimer_service = GameDisclaimerService(self)
+		self.__news_service = NewsService(self)
 		self.__storages = {
 			"local": LocalStorage
 		}
@@ -44,6 +45,35 @@ class NetBatLauncherServer:
 		storage = os.getenv("STORAGE", "local")
 		self.__storage: Storage | None = self.__storages.get(storage)
 		if not self.__storage: raise Exception(f"Storage '{storage}' does not exist")
+
+		self.__tsl.protection.register_permission("games.read", "Read Games", "Allows viewing game information")
+		self.__tsl.protection.register_permission("games.create", "Create Games", "Allows creating games")
+		self.__tsl.protection.register_permission("games.update", "Update Games", "Allows editing game information")
+		self.__tsl.protection.register_permission("games.delete", "Delete Games", "Allows deleting games")
+		self.__tsl.protection.register_permission("storage.tasks.read", "Read Storage Tasks", "Allows viewing storage tasks and their execution details")
+		self.__tsl.protection.register_permission("files.read", "Read Files", "Allows viewing stored files and their information")
+		self.__tsl.protection.register_permission("filemanifests.read", "Read File Manifests", "Allows viewing file manifests")
+		self.__tsl.protection.register_permission("filemanifests.delete", "Delete File Manifests", "Allows deleting file manifests and their contents")
+		self.__tsl.protection.register_permission("filemanifests.update", "Update File Manifests", "Allows editing file manifests and their contents")
+		self.__tsl.protection.register_permission("gameclients.read", "Read Game Clients", "Allows viewing game clients")
+		self.__tsl.protection.register_permission("gameclients.create", "Create Game Clients", "Allows creating game clients")
+		self.__tsl.protection.register_permission("gameclients.update", "Update Game Clients", "Allows editing game client information")
+		self.__tsl.protection.register_permission("gameclients.delete", "Delete Game Clients", "Allows deleting game clients")
+		self.__tsl.protection.register_permission("gameclients.setreference", "Set Reference Client", "Allows setting a game client as the reference client")
+		self.__tsl.protection.register_permission("gamemods.read", "Read Game Mods", "Allows viewing game mods")
+		self.__tsl.protection.register_permission("gamemods.create", "Create Game Mods", "Allows creating game mods")
+		self.__tsl.protection.register_permission("gamemods.update", "Update Game Mods", "Allows editing game mod information")
+		self.__tsl.protection.register_permission("gamemods.delete", "Delete Game Mods", "Allows deleting game mods")
+		self.__tsl.protection.register_permission("gamemods.setdefault", "Set Default Mod", "Allows setting a game mod as the default mod")
+		self.__tsl.protection.register_permission("gameservers.read", "Read Game Servers", "Allows viewing game servers")
+		self.__tsl.protection.register_permission("gameservers.create", "Create Game Servers", "Allows adding game servers")
+		self.__tsl.protection.register_permission("gameservers.update", "Update Game Servers", "Allows editing game server information")
+		self.__tsl.protection.register_permission("gameservers.delete", "Delete Game Servers", "Allows deleting game servers")
+		self.__tsl.protection.register_permission("gameserverdata.read", "Read Game Server Data", "Allows viewing discovered game server data")
+		self.__tsl.protection.register_permission("news.read", "Read News", "Allows viewing news")
+		self.__tsl.protection.register_permission("news.create", "Create News", "Allows publishing news")
+		self.__tsl.protection.register_permission("news.update", "Update News", "Allows editing news")
+		self.__tsl.protection.register_permission("news.delete", "Delete News", "Allows deleting news")
 
 	@property
 	def app(self) -> FastAPI: return self.__app
@@ -78,6 +108,9 @@ class NetBatLauncherServer:
 	@property
 	def game_disclaimer_service(self) -> GameDisclaimerService: return self.__game_disclaimer_service
 
+	@property
+	def news_service(self) -> NewsService: return self.__news_service
+
 	async def _service_exception_handler(self, request: Request, exc: ServiceException) -> JSONResponse:
 		status_code = 404 if isinstance(exc, NotFoundSException) else 400
 		return JSONResponse(status_code=status_code, content={"detail": str(exc) or "Service error"})
@@ -91,6 +124,7 @@ class NetBatLauncherServer:
 		# TODO: Replace with migrations at release
 		await Tortoise.generate_schemas(safe=True)
 
+		self.__tsl.admin_panel.add_view(NewsAPView(self, NewsModel))
 		self.__tsl.admin_panel.add_view(GameAPView(self, GameModel))
 		self.__tsl.admin_panel.add_view(GameClientAPView(self, GameClientModel))
 		self.__tsl.admin_panel.add_view(GameModAPView(self, GameModModel))
