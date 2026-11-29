@@ -1,20 +1,26 @@
 from typing import Annotated
-from fastapi import APIRouter, Depends, Request, HTTPException
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import Field
-from .schemes import ResponseFile, ResponseGameFilesManifest, GameServers, GameClients, Games, Game, GameMods, GameMod, GameClient, ManifestTask, GameDisclaimer, NewsResponse, NewsData, NewsImageData
+
 from .language import Language
+from .models import FileManifestModel, GameClientModel, GameModModel, GameModel
+from .schemes import (
+	Game, GameClient, GameClients, GameDisclaimer, GameMod, GameMods, GameServers,
+	Games, ManifestFileData, ManifestTask, NewsResponse, ResponseFile,
+	ResponseGameFilesManifest,
+)
 from .server_status import ServerStatus
 from .storage import StorageObjectType
-from .models import GameModel, GameClientModel, GameModModel
 
 router = APIRouter(prefix="/api")
+
 
 class Context:
 	def __init__(self, request: Request):
 		self.request = request
 		self.core = request.app.state.core
-		print(dir(self.core))
 
 
 async def ctx(request: Request) -> Context:
@@ -53,12 +59,12 @@ UserOsField = Annotated[str, Field(max_length=16)]
 ManifestSessionIdField = Annotated[str, Field(max_length=32, min_length=32)]
 
 
-def build_manifest_response(request: Request, manifest, files, size: int, session_id: str | None) -> ResponseGameFilesManifest:
+def build_manifest_response(request: Request, manifest: FileManifestModel, files: list[ManifestFileData], size: int, session_id: str | None) -> ResponseGameFilesManifest:
 	return ResponseGameFilesManifest(
 		ident=manifest.ident,
-		files=[ResponseFile(checksum_sha256=file.checksum_sha256, url=str(request.url_for("storage_download", file_id=file.ident)), path=file.path, size=file.size) for file in files],
+		files=[ResponseFile(ident=file.ident, checksum_sha256=file.checksum_sha256, url=str(request.url_for("storage_download", file_id=file.ident)), path=file.path, size=file.size) for file in files],
 		size=size,
-		session_id=session_id
+		session_id=session_id,
 	)
 
 
@@ -100,6 +106,8 @@ async def games_mods_files_manifest(ctx: CtxField, game: GameField, mod: GameMod
 async def storage_download(ctx: CtxField, file_id: str):
 	file = await ctx.core.file_service.get_download(file_id)
 	if not file: return Response(status_code=204)
+	if file.storage != ctx.core.storage.name:
+		raise HTTPException(status_code=501, detail=f"Storage backend '{file.storage}' is not configured")
 	if ctx.core.storage.object_type == StorageObjectType.path:
 		return FileResponse(file.path, filename=file.filename)
 	if ctx.core.storage.object_type == StorageObjectType.url:
@@ -179,8 +187,4 @@ async def games_servers_num_players_all(ctx: CtxField) -> int:
 @router.get("/news", response_model=list[NewsResponse], description="Get news for the selected language")
 async def news_read(ctx: CtxField, langcode: Language = Language.en) -> list[NewsResponse]:
 	news = await ctx.core.news_service.get_all(langcode)
-	result = []
-	for item in news:
-		image_url = str(ctx.request.url_for("admin:file", storage=item.image.storage, path=item.image.key)) if item.image else None
-		result.append(NewsResponse(id=item.id, title=item.title, text=item.text, account_name=item.account_name, created_at=item.created_at, modified=item.modified, image=image_url))
-	return result
+	return [NewsResponse(id=item.id, title=item.title, text=item.text, account_name=item.account_name, created_at=item.created_at, modified=item.modified, image=str(ctx.request.url_for("admin:file", storage=item.image.storage, path=item.image.key)) if item.image else None) for item in news]
