@@ -7,8 +7,10 @@ from tortoise import Tortoise
 from .views import router
 from .services import *
 from .models import *
-from .admin_panel_views import GameAPView, StorageTaskAPView, StorageTasksAPView
+from .admin_panel_views import GameAPView, FileManifestAPView, StorageTaskAPView, FileAPView, GameModAPView, GameClientAPView, GameServerAPView, GameServerDataAPView
 from .storage import LocalStorage, Storage
+from jinja2 import FileSystemLoader
+from pathlib import Path
 import os
 import nbl_server
 
@@ -18,7 +20,8 @@ class NetBatLauncherServer:
 		key = os.getenv("KEY")
 		self.__timezone = os.getenv("TIMEZONE", "Europe/Moscow")
 		self.__app = FastAPI(lifespan=self._lifespan, version=nbl_server.__version__, title="NBL Server", description="API server for the Net Bat Launcher")
-		self.__tsl = Tessellock(fa_app=self.__app, secret_key=key, timezone=self.__timezone)
+		current_dir = Path(__file__).resolve().parent
+		self.__tsl = Tessellock(fa_app=self.__app, secret_key=key, timezone=self.__timezone, additional_template_paths=[FileSystemLoader(os.path.join(current_dir, "resources", "components"))])
 		self.__db_url = os.getenv("DB_URL", "sqlite://:memory:")
 		self.__game_service = GameService(self)
 		self.__game_client_service = GameClientService(self)
@@ -88,8 +91,14 @@ class NetBatLauncherServer:
 		# TODO: Replace with migrations at release
 		await Tortoise.generate_schemas(safe=True)
 
-		self.__tsl.admin_panel.add_view(StorageTasksAPView(self, StorageTaskModel))
 		self.__tsl.admin_panel.add_view(GameAPView(self, GameModel))
+		self.__tsl.admin_panel.add_view(GameClientAPView(self, GameClientModel))
+		self.__tsl.admin_panel.add_view(GameModAPView(self, GameModModel))
+		self.__tsl.admin_panel.add_view(GameServerAPView(self, GameServerModel))
+		self.__tsl.admin_panel.add_view(GameServerDataAPView(self, GameServerDataModel))
+		self.__tsl.admin_panel.add_view(FileAPView(self, FileModel))
+		self.__tsl.admin_panel.add_view(StorageTaskAPView(self, StorageTaskModel))
+		self.__tsl.admin_panel.add_view(FileManifestAPView(self, FileManifestModel))
 		await self.__tsl.start()
 		self.__tsl.admin_panel.app.state.core = self
 		yield
