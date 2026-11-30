@@ -43,7 +43,7 @@ public class AudioSettingsService
             else if (trimmed.StartsWith("AudioSettings.setMusicVolume"))
                 settings.MusicVolume = GetFloat(trimmed);
             else if (trimmed.StartsWith("AudioSettings.setHelpVoiceVolume"))
-                settings.HelpVoiceVolume = GetFloat(trimmed);
+                settings.VoiceVolume = GetFloat(trimmed);
             else if (trimmed.StartsWith("AudioSettings.setEnglishOnlyVoices"))
                 settings.EnglishOnlyVoices = GetBool(trimmed);
             else if (trimmed.StartsWith("AudioSettings.setEnableEAX"))
@@ -82,7 +82,7 @@ public class AudioSettingsService
             else if (trimmed.StartsWith("AudioSettings.setMusicVolume"))
                 lines[i] = $"AudioSettings.setMusicVolume {FormatFloat(settings.MusicVolume)}";
             else if (trimmed.StartsWith("AudioSettings.setHelpVoiceVolume"))
-                lines[i] = $"AudioSettings.setHelpVoiceVolume {FormatFloat(settings.HelpVoiceVolume)}";
+                lines[i] = $"AudioSettings.setHelpVoiceVolume {FormatFloat(settings.VoiceVolume)}";
             else if (trimmed.StartsWith("AudioSettings.setEnglishOnlyVoices"))
                 lines[i] = $"AudioSettings.setEnglishOnlyVoices {(settings.EnglishOnlyVoices ? 1 : 0)}";
             else if (trimmed.StartsWith("AudioSettings.setEnableEAX"))

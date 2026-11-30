@@ -8,11 +8,11 @@
         xmlns:c="clr-namespace:NBLApp.Controls"
         x:DataType="local:MainWindow"
         x:Class="NBLApp.MainWindow"
-        WindowStartupLocation="CenterScreen"
+        WindowStartupLocation="Manual"
         WindowDecorations="BorderOnly"
         ExtendClientAreaToDecorationsHint="True"
         Title="NBLApp">
-    <c:Window ClickHide="Window_OnClickHide" ClickMinMax="Window_OnClickMinMax" ClickClose="Window_OnClickClose">
+    <c:Window x:Name="WindowChrome" ClickHide="Window_OnClickHide" ClickMinMax="Window_OnClickMinMax" ClickClose="Window_OnClickClose">
         <c:Window.TitleContent>
             <TextBlock Foreground="#fcffff" Text="{Binding LauncherTitle}"/>
         </c:Window.TitleContent>

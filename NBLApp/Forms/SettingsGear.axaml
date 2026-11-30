@@ -34,17 +34,6 @@
 										<ComboBoxItem Content="{loc:Translate Russian}"/>
 									</ComboBox>
 								</Grid>
-								<Grid ColumnDefinitions="*,220">
-									<TextBlock Grid.Column="0"
-											   Text="{loc:Translate OpenMaximized}"
-											   VerticalAlignment="Center"/>
-
-									<CheckBox Name="CheckBoxOpenMaximized"
-											  Grid.Column="1"
-											  Content="{loc:Translate Enabled}"
-											  VerticalAlignment="Center"/>
-								</Grid>
-
 								<Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto" ColumnSpacing="8">
 									<TextBlock Grid.Column="0" Text="{loc:Translate Logfolder}" VerticalAlignment="Center"/>
 									<Grid Grid.Column="1" ColumnDefinitions="220,Auto" ColumnSpacing="8">
@@ -76,12 +65,13 @@
 						<StackPanel Spacing="25" Margin="0,15,0,15">
 							<StackPanel Spacing="12">
 								<TextBlock Name="TextBlockVideoSettingsStatus" Text="{loc:Translate SettingsUnavailable}" Foreground="Red" FontWeight="Bold" Opacity="0.6" FontSize="12" IsVisible="False" TextWrapping="Wrap"/>
-
-								<Grid ColumnDefinitions="*,220" RowDefinitions="Auto,Auto" RowSpacing="8">
+								<Grid ColumnDefinitions="*,220" RowDefinitions="Auto" RowSpacing="8">
 									<TextBlock Grid.Row="0" Text="{loc:Translate Resolution}" VerticalAlignment="Center"/>
-									<ComboBox Name="ComboBoxResolution" Grid.Row="0" Grid.Column="1" SelectionChanged="ComboBoxResolution_OnSelectionChanged"/>
-									<TextBlock Grid.Row="1" Text="{loc:Translate RefreshRate}" VerticalAlignment="Center"/>
-									<ComboBox Name="ComboBoxRefreshRate" Grid.Row="1" Grid.Column="1"/>
+									<ComboBox Name="ComboBoxDisplayMode" Grid.Row="0" Grid.Column="1"/>
+								</Grid>
+								<Grid ColumnDefinitions="*,220" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+									<TextBlock Grid.Row="1" Text="{loc:Translate FpsLimit}" VerticalAlignment="Center"/>
+									<ComboBox Name="ComboBoxFpsLimit" Grid.Row="1" Grid.Column="1"/>
 								</Grid>
 
 								<Grid ColumnDefinitions="*,220" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
@@ -109,60 +99,89 @@
 									<TextBlock Grid.Row="1" Text="{loc:Translate ViewDistance}"/>
 									<Slider Name="SliderViewDistance" Grid.Row="1" Grid.Column="1" Minimum="0" Maximum="1" TickFrequency="0.1" IsSnapToTickEnabled="True"/>
 									<TextBlock Grid.Row="2" Text="{loc:Translate Bloom}"/>
-									<CheckBox Name="CheckBoxBloom" Grid.Row="2" Grid.Column="1" Content="{loc:Translate Enabled}"/>
+									<CheckBox Name="CheckBoxBloom" Grid.Row="2" Grid.Column="1"/>
 								</Grid>
 							</StackPanel>
 						</StackPanel>
 					</ScrollViewer>
 				</TabItem>
 
+
 				<TabItem Header="{loc:Translate AudioSettings}">
 					<ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
 						<StackPanel Spacing="25" Margin="0,15,0,15">
 							<StackPanel Spacing="12">
-								<TextBlock Name="TextBlockAudioSettingsStatus" Text="{loc:Translate SettingsUnavailable}" Foreground="Red" FontWeight="Bold" Opacity="0.6" FontSize="12" IsVisible="False" TextWrapping="Wrap"/>
+								<TextBlock Name="TextBlockAudioSettingsStatus"
+										   Text="{loc:Translate SettingsUnavailable}"
+										   Foreground="Red" FontWeight="Bold"
+										   Opacity="0.6" FontSize="12"
+										   IsVisible="False" TextWrapping="Wrap"/>
 
-								<Grid ColumnDefinitions="*,220" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
+								<Grid ColumnDefinitions="*,220"
+									  RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+									  RowSpacing="8">
+
 									<TextBlock Grid.Row="0" Text="{loc:Translate EffectsVolume}" VerticalAlignment="Center"/>
 									<Grid Grid.Row="0" Grid.Column="1" ColumnDefinitions="*,45" ColumnSpacing="8">
-										<Slider Name="SliderEffectsVolume" Grid.Column="0" Minimum="0" Maximum="1" TickFrequency="0.01" IsSnapToTickEnabled="True" ValueChanged="SliderEffectsVolume_OnValueChanged"/>
-										<TextBlock Name="TextBlockEffectsVolume" Grid.Column="1" Text="0%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+										<Slider Name="SliderEffectsVolume" Minimum="0" Maximum="1"
+												TickFrequency="0.01" IsSnapToTickEnabled="True"
+												ValueChanged="SliderEffectsVolume_OnValueChanged"/>
+										<TextBlock Name="TextBlockEffectsVolume" Grid.Column="1" Text="0%"
+												   VerticalAlignment="Center" HorizontalAlignment="Right"/>
 									</Grid>
 
 									<TextBlock Grid.Row="1" Text="{loc:Translate MusicVolume}" VerticalAlignment="Center"/>
 									<Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,45" ColumnSpacing="8">
-										<Slider Name="SliderMusicVolume" Grid.Column="0" Minimum="0" Maximum="1" TickFrequency="0.01" IsSnapToTickEnabled="True" ValueChanged="SliderMusicVolume_OnValueChanged"/>
-										<TextBlock Name="TextBlockMusicVolume" Grid.Column="1" Text="0%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+										<Slider Name="SliderMusicVolume" Minimum="0" Maximum="1"
+												TickFrequency="0.01" IsSnapToTickEnabled="True"
+												ValueChanged="SliderMusicVolume_OnValueChanged"/>
+										<TextBlock Name="TextBlockMusicVolume" Grid.Column="1" Text="0%"
+												   VerticalAlignment="Center" HorizontalAlignment="Right"/>
 									</Grid>
 
-									<TextBlock Grid.Row="2" Text="{loc:Translate HelpVoiceVolume}" VerticalAlignment="Center"/>
+									<TextBlock Grid.Row="2" Text="{loc:Translate VoiceVolume}" VerticalAlignment="Center"/>
 									<Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,45" ColumnSpacing="8">
-										<Slider Name="SliderHelpVoiceVolume" Grid.Column="0" Minimum="0" Maximum="1" TickFrequency="0.01" IsSnapToTickEnabled="True" ValueChanged="SliderHelpVoiceVolume_OnValueChanged"/>
-										<TextBlock Name="TextBlockHelpVoiceVolume" Grid.Column="1" Text="0%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+										<Slider Name="SliderVoiceVolume" Minimum="0" Maximum="1"
+												TickFrequency="0.01" IsSnapToTickEnabled="True"
+												ValueChanged="SliderVoiceVolume_OnValueChanged"/>
+										<TextBlock Name="TextBlockVoiceVolume" Grid.Column="1" Text="0%"
+												   VerticalAlignment="Center" HorizontalAlignment="Right"/>
 									</Grid>
 
 									<TextBlock Grid.Row="3" Text="{loc:Translate SoundQuality}" VerticalAlignment="Center"/>
 									<ComboBox Name="ComboBoxSoundQuality" Grid.Row="3" Grid.Column="1"/>
+
+									<TextBlock Grid.Row="4" Text="{loc:Translate VoiceHelp}" VerticalAlignment="Center"/>
+									<CheckBox Name="CheckBoxVoiceHelp" Grid.Row="4" Grid.Column="1"/>
 								</Grid>
 
-								<Grid ColumnDefinitions="*,220" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
+								<Grid ColumnDefinitions="*,220"
+									  RowDefinitions="Auto,Auto,Auto,Auto"
+									  RowSpacing="8">
+
 									<TextBlock Grid.Row="0" Text="{loc:Translate Voip}"/>
-									<CheckBox Name="CheckBoxVoipEnabled" Grid.Row="0" Grid.Column="1" Content="{loc:Translate Enabled}"/>
+									<CheckBox Name="CheckBoxVoipEnabled" Grid.Row="0" Grid.Column="1"/>
 
 									<TextBlock Grid.Row="1" Text="{loc:Translate VoipPlaybackVolume}"/>
 									<Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,45" ColumnSpacing="8">
-										<Slider Name="SliderVoipPlaybackVolume" Grid.Column="0" Minimum="0" Maximum="1" TickFrequency="0.01" IsSnapToTickEnabled="True" ValueChanged="SliderVoipPlaybackVolume_OnValueChanged"/>
-										<TextBlock Name="TextBlockVoipPlaybackVolume" Grid.Column="1" Text="0%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+										<Slider Name="SliderVoipPlaybackVolume" Minimum="0" Maximum="1"
+												TickFrequency="0.01" IsSnapToTickEnabled="True"
+												ValueChanged="SliderVoipPlaybackVolume_OnValueChanged"/>
+										<TextBlock Name="TextBlockVoipPlaybackVolume" Grid.Column="1" Text="0%"
+												   VerticalAlignment="Center" HorizontalAlignment="Right"/>
 									</Grid>
 
 									<TextBlock Grid.Row="2" Text="{loc:Translate VoipCaptureVolume}"/>
 									<Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,45" ColumnSpacing="8">
-										<Slider Name="SliderVoipCaptureVolume" Grid.Column="0" Minimum="0" Maximum="1" TickFrequency="0.01" IsSnapToTickEnabled="True" ValueChanged="SliderVoipCaptureVolume_OnValueChanged"/>
-										<TextBlock Name="TextBlockVoipCaptureVolume" Grid.Column="1" Text="0%" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+										<Slider Name="SliderVoipCaptureVolume" Minimum="0" Maximum="1"
+												TickFrequency="0.01" IsSnapToTickEnabled="True"
+												ValueChanged="SliderVoipCaptureVolume_OnValueChanged"/>
+										<TextBlock Name="TextBlockVoipCaptureVolume" Grid.Column="1" Text="0%"
+												   VerticalAlignment="Center" HorizontalAlignment="Right"/>
 									</Grid>
 
 									<TextBlock Grid.Row="3" Text="{loc:Translate VoipPushToTalk}"/>
-									<CheckBox Name="CheckBoxVoipPushToTalk" Grid.Row="3" Grid.Column="1" Content="{loc:Translate Enabled}"/>
+									<CheckBox Name="CheckBoxVoipPushToTalk" Grid.Row="3" Grid.Column="1"/>
 								</Grid>
 
 								<CheckBox Name="CheckBoxVoipBoost" Content="{loc:Translate VoipBoost}"/>
@@ -170,6 +189,7 @@
 						</StackPanel>
 					</ScrollViewer>
 				</TabItem>
+
 
 				<TabItem Header="{loc:Translate ControlSettings}">
 					<StackPanel Margin="0,15" Spacing="12">

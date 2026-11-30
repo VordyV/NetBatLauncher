@@ -48,7 +48,8 @@ public partial class MainView : View
         Pages = new ViewPresenter<Launcher>(arg: Launcher, new()
         {
             { "general", (l, vp, arg) => new MainGeneralView(l, vp, arg) },
-            { "maps", (l, vp, arg) => new MainMapsView(l, vp, arg) }
+            { "maps", (l, vp, arg) => new MainMapsView(l, vp, arg) },
+            { "news", (l, vp, arg) => new MainNewsView(l, vp, arg) }
         });
 
         InitializeComponent();
@@ -125,16 +126,18 @@ public partial class MainView : View
             Pages.ShowView("maps", Game);
         else if (MainTabs.SelectedItem == TabMain)
             Pages.ShowView("general", Game.Id);
+        else if (MainTabs.SelectedItem == TabNews)
+            Pages.ShowView("news", Game);
     }
     private void RefreshLocalization()
     {
         TabMain.Content = Locale.Get("Main");
         TabHeadquarters.Content = Locale.Get("Headquarters");
         TabCommunity.Content = Locale.Get("Community");
-        TabSupport.Content = Locale.Get("Support");
         TabMaps.Content = Locale.Get("Maps");
         TabLeaderboard.Content = Locale.Get("Leaderboard");
         TabBanlist.Content = Locale.Get("Banlist");
+        TabNews.Content = Locale.Get("News");
 
         LaunchpadTitle.Text = Locale.Get("Launchpad");
         PlatformLabel.Text = Locale.Get("Platform");
