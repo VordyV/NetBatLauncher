@@ -249,8 +249,8 @@
   <data name="MusicVolume" xml:space="preserve">
     <value>Music volume</value>
   </data>
-  <data name="HelpVoiceVolume" xml:space="preserve">
-    <value>Help voice volume</value>
+  <data name="VoiceVolume" xml:space="preserve">
+    <value>Character voice volume</value>
   </data>
   <data name="SoundQuality" xml:space="preserve">
     <value>Sound quality</value>
@@ -259,7 +259,7 @@
     <value>Voice chat</value>
   </data>
   <data name="VoipPlaybackVolume" xml:space="preserve">
-    <value>Playback volume</value>
+    <value>Player volume</value>
   </data>
   <data name="VoipCaptureVolume" xml:space="preserve">
     <value>Microphone volume</value>
@@ -605,5 +605,23 @@
   </data>
   <data name="LaunchSettingsShortcutSuccess" xml:space="preserve">
     <value>Successfully!</value>
+  </data>
+  <data name="News" xml:space="preserve">
+    <value>NEWS</value>
+  </data>
+  <data name="Tools" xml:space="preserve">
+    <value>TOOLS</value>
+  </data>
+  <data name="FpsLimit" xml:space="preserve">
+    <value>FPS Limit</value>
+  </data>
+  <data name="VoiceHelp" xml:space="preserve">
+    <value>Voice assistance</value>
+  </data>
+  <data name="Disabled" xml:space="preserve">
+    <value>Disabled</value>
+  </data>
+  <data name="Customization" xml:space="preserve">
+    <value>CUSTOMIZATION</value>
   </data>
 </root>

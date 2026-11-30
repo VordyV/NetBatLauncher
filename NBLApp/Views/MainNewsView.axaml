@@ -1,0 +1,145 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="NBLApp.Views.MainNewsView">
+
+	<Grid ColumnDefinitions="0.9*,1.1*"
+		  Margin="24">
+
+		<!-- Левая колонка: список новостей -->
+		<Grid Grid.Column="0"
+              RowDefinitions="Auto,Auto,*"
+              Margin="0,0,18,0">
+
+			<StackPanel Grid.Row="0"
+                        Spacing="5"
+                        Margin="0,0,0,18">
+
+				<TextBlock Text="ПОСЛЕДНИЕ НОВОСТИ"
+                           FontSize="23"
+                           FontWeight="Bold"
+                           Foreground="#FFFFFF"/>
+
+				<TextBlock Text="Новости и события NetBat2142"
+                           FontSize="12"
+                           Foreground="#89939F"/>
+			</StackPanel>
+
+			<TextBox Grid.Row="1"
+                     Name="SearchBox"
+                     Watermark="Поиск новостей..."
+                     Height="38"
+                     Margin="0,0,0,14"
+                     Padding="10,7"
+                     Background="#222A33"
+                     Foreground="#FFFFFF"
+                     BorderBrush="#39434F"
+                     CornerRadius="5"
+                     TextChanged="SearchBox_OnTextChanged"/>
+
+			<Grid Grid.Row="2"
+                  RowDefinitions="*,Auto">
+
+				<ScrollViewer Grid.Row="0"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+
+					<StackPanel Name="NewsList"
+                                Spacing="10"/>
+				</ScrollViewer>
+
+				<TextBlock Grid.Row="1"
+                           Name="EmptyState"
+                           Text="Новости не найдены"
+                           Foreground="#89939F"
+                           HorizontalAlignment="Center"
+                           Margin="0,15"
+                           IsVisible="False"/>
+			</Grid>
+		</Grid>
+
+		<!-- Разделитель -->
+		<Border Grid.Column="0"
+                HorizontalAlignment="Right"
+                Width="1"
+                Background="#35404B"/>
+
+		<!-- Правая колонка: содержимое новости -->
+		<ScrollViewer Grid.Column="1"
+                      Margin="20,0,0,0"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+
+			<StackPanel Spacing="16">
+
+				<TextBlock Text="ПУБЛИКАЦИЯ"
+                           FontSize="12"
+                           FontWeight="Bold"
+                           Foreground="#82909E"/>
+
+				<TextBlock Name="DetailTitle"
+                           Text="Выберите новость"
+                           FontSize="27"
+                           FontWeight="Bold"
+                           Foreground="#FFFFFF"
+                           TextWrapping="Wrap"/>
+
+				<Grid ColumnDefinitions="*,Auto">
+
+					<TextBlock Name="DetailMeta"
+                               Text="NetBat Team"
+                               FontSize="12"
+                               Foreground="#89939F"
+                               VerticalAlignment="Center"/>
+
+					<Border Grid.Column="1"
+                            Name="CategoryBadge"
+                            Background="#293B4B"
+                            CornerRadius="4"
+                            Padding="10,5">
+
+						<TextBlock Name="DetailCategory"
+                                   Text="Новости"
+                                   FontSize="11"
+                                   Foreground="#BBDFFF"/>
+					</Border>
+				</Grid>
+
+				<!-- Обложка новости -->
+				<Border Name="DetailImage"
+                        Height="230"
+                        Background="#25445C"
+                        CornerRadius="7">
+
+					<TextBlock Name="DetailImageText"
+                               Text="NETBAT2142"
+                               FontSize="30"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFF"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               Margin="20"/>
+				</Border>
+
+				<Border Height="1"
+                        Background="#35404B"/>
+
+				<!-- Текст публикации -->
+				<TextBlock Text="СОДЕРЖАНИЕ"
+                           FontSize="12"
+                           FontWeight="Bold"
+                           Foreground="#82909E"/>
+
+				<TextBlock Name="DetailContent"
+                           Text="Выберите публикацию из списка слева."
+                           FontSize="15"
+                           LineHeight="24"
+                           Foreground="#D5DCE4"
+                           TextWrapping="Wrap"/>
+
+			</StackPanel>
+		</ScrollViewer>
+
+	</Grid>
+</UserControl>

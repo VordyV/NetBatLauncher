@@ -25,6 +25,7 @@ public partial class SettingsGear : UserControl
     private readonly DisplayModeService DisplayModeService = new();
 
     private VideoSettingsService? VideoSettingsService;
+    private List<DisplayMode> AvailableDisplayModes = new();
     private GameVideoSettings VideoSettings = new();
     private bool VideoSettingsAvailable;
 
@@ -34,6 +35,11 @@ public partial class SettingsGear : UserControl
 
     public string LogDirectory => Logger.LogDirectory;
     public string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "Unknown";
+    private static readonly int[] FpsLimits =
+    {0, 30, 60, 100, 120, 144, 165, 180, 200, 240, 480, 500, 1000 };
+
+    private int FpsLimit = 100;
+    private bool VoiceHelpEnabled = false;
     protected override void OnAttachedToVisualTree(
     VisualTreeAttachmentEventArgs e)
     {
@@ -48,10 +54,16 @@ public partial class SettingsGear : UserControl
         InitializeComponent();
         DataContext = this;
 
+        ConfigureCheckBoxText(CheckBoxBloom);
+        ConfigureCheckBoxText(CheckBoxVoiceHelp);
+        ConfigureCheckBoxText(CheckBoxVoipEnabled);
+        ConfigureCheckBoxText(CheckBoxVoipPushToTalk);
+        ConfigureCheckBoxText(CheckBoxVoipBoost);
+
         LoadLanguageSettings();
-        LoadWindowSettings();
         LoadVideoSettings();
         LoadAudioSettings();
+        LoadGameConfigSettings();
         LoadGameLanguage();
         LoadGameKey();
     }
@@ -133,8 +145,7 @@ public partial class SettingsGear : UserControl
 
         foreach (var control in new Control[]
         {
-            ComboBoxResolution, ComboBoxRefreshRate,
-            ComboBoxTerrain, ComboBoxGeometry, ComboBoxLighting,
+            ComboBoxDisplayMode, ComboBoxTerrain, ComboBoxGeometry, ComboBoxLighting,
             ComboBoxDynamicLighting, ComboBoxDynamicShadows,
             ComboBoxEffects, ComboBoxTextures, ComboBoxTextureFiltering,
             ComboBoxAntialiasing, SliderViewDistance, CheckBoxBloom
@@ -153,12 +164,24 @@ public partial class SettingsGear : UserControl
             VideoSettingsAvailable = true;
             TextBlockVideoSettingsStatus.IsVisible = false;
 
-            var modes = DisplayModeService.GetModes();
-            var resolutions = modes.Select(x => $"{x.Width}x{x.Height}").Distinct().ToList();
+            AvailableDisplayModes = DisplayModeService.GetModes().Distinct().OrderBy(x => x.Width).ThenBy(x => x.Height).ThenBy(x => x.RefreshRate).ToList();
 
-            ComboBoxResolution.ItemsSource = resolutions;
-            string current = $"{VideoSettings.ResolutionWidth}x{VideoSettings.ResolutionHeight}";
-            ComboBoxResolution.SelectedIndex = Math.Max(0, resolutions.IndexOf(current));
+            var currentMode = new DisplayMode(
+                VideoSettings.ResolutionWidth,
+                VideoSettings.ResolutionHeight,
+                VideoSettings.RefreshRate);
+
+            // Не теряем сохранённый режим, даже если его сейчас нет
+            // среди режимов, которые сообщает Windows.
+            if (!AvailableDisplayModes.Contains(currentMode))
+                AvailableDisplayModes.Insert(0, currentMode);
+
+            ComboBoxDisplayMode.ItemsSource = AvailableDisplayModes
+                .Select(x => $"{x.Width} × {x.Height} · {x.RefreshRate} Hz")
+                .ToList();
+
+            ComboBoxDisplayMode.SelectedIndex =
+                AvailableDisplayModes.IndexOf(currentMode);
 
             FillQualityComboBox(ComboBoxTerrain, VideoSettings.TerrainQuality);
             FillQualityComboBox(ComboBoxGeometry, VideoSettings.GeometryQuality);
@@ -181,7 +204,6 @@ public partial class SettingsGear : UserControl
             SliderViewDistance.Value = Math.Clamp(VideoSettings.ViewDistanceScale, 0f, 1f);
             CheckBoxBloom.IsChecked = VideoSettings.UseBloom;
 
-            LoadRefreshRates();
             UpdateResolutionAvailability();
         }
         catch
@@ -191,13 +213,7 @@ public partial class SettingsGear : UserControl
     }
     private void UpdateResolutionAvailability()
     {
-        bool widescreen =
-            Game.GetRegistry().Get(Game.Id, "launch.widescreen", true);
-
-        bool enabled = VideoSettingsAvailable && !widescreen;
-
-        ComboBoxResolution.IsEnabled = enabled;
-        ComboBoxRefreshRate.IsEnabled = enabled;
+        ComboBoxDisplayMode.IsEnabled = VideoSettingsAvailable;
     }
     private void FillQualityComboBox(ComboBox comboBox, int value)
     {
@@ -208,53 +224,21 @@ public partial class SettingsGear : UserControl
         };
         comboBox.SelectedIndex = Math.Clamp(value, 0, 3);
     }
-
-    private void LoadRefreshRates()
-    {
-        if (!VideoSettingsAvailable)
-            return;
-
-        string? resolution = ComboBoxResolution.SelectedItem as string;
-        if (string.IsNullOrWhiteSpace(resolution))
-            return;
-
-        var rates = DisplayModeService.GetModes()
-            .Where(x => $"{x.Width}x{x.Height}" == resolution)
-            .Select(x => x.RefreshRate)
-            .Distinct()
-            .OrderBy(x => x)
-            .ToList();
-
-        ComboBoxRefreshRate.ItemsSource = rates;
-        int index = rates.IndexOf(VideoSettings.RefreshRate);
-        ComboBoxRefreshRate.SelectedIndex = index >= 0 ? index : 0;
-    }
-
-    private void ComboBoxResolution_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (VideoSettingsAvailable)
-            LoadRefreshRates();
-    }
-
     private void SaveVideoSettings()
     {
         if (!VideoSettingsAvailable || VideoSettingsService == null)
             return;
 
-        if (ComboBoxResolution.SelectedItem is string resolution)
+        if (ComboBoxDisplayMode.SelectedIndex >= 0 &&
+            ComboBoxDisplayMode.SelectedIndex < AvailableDisplayModes.Count)
         {
-            var parts = resolution.Split('x');
-            if (parts.Length == 2 &&
-                int.TryParse(parts[0], out int width) &&
-                int.TryParse(parts[1], out int height))
-            {
-                VideoSettings.ResolutionWidth = width;
-                VideoSettings.ResolutionHeight = height;
-            }
-        }
+            DisplayMode mode =
+                AvailableDisplayModes[ComboBoxDisplayMode.SelectedIndex];
 
-        if (ComboBoxRefreshRate.SelectedItem is int rate)
-            VideoSettings.RefreshRate = rate;
+            VideoSettings.ResolutionWidth = mode.Width;
+            VideoSettings.ResolutionHeight = mode.Height;
+            VideoSettings.RefreshRate = mode.RefreshRate;
+        }
 
         VideoSettings.TerrainQuality = ComboBoxTerrain.SelectedIndex;
         VideoSettings.GeometryQuality = ComboBoxGeometry.SelectedIndex;
@@ -278,14 +262,13 @@ public partial class SettingsGear : UserControl
 
         VideoSettingsService.Save(VideoSettings);
     }
-
     private void DisableAudioSettings()
     {
         AudioSettingsAvailable = false;
 
         foreach (var control in new Control[]
         {
-            SliderEffectsVolume, SliderMusicVolume, SliderHelpVoiceVolume,
+            SliderEffectsVolume, SliderMusicVolume, SliderVoiceVolume,
             ComboBoxSoundQuality, CheckBoxVoipEnabled,
             SliderVoipPlaybackVolume, SliderVoipCaptureVolume,
             CheckBoxVoipPushToTalk, CheckBoxVoipBoost
@@ -306,7 +289,7 @@ public partial class SettingsGear : UserControl
 
             SliderEffectsVolume.Value = Math.Clamp(AudioSettings.EffectsVolume, 0f, 1f);
             SliderMusicVolume.Value = Math.Clamp(AudioSettings.MusicVolume, 0f, 1f);
-            SliderHelpVoiceVolume.Value = Math.Clamp(AudioSettings.HelpVoiceVolume, 0f, 1f);
+            SliderVoiceVolume.Value = Math.Clamp(AudioSettings.VoiceVolume, 0f, 1f);
 
             ComboBoxSoundQuality.ItemsSource = new[]
             {
@@ -339,7 +322,7 @@ public partial class SettingsGear : UserControl
 
         AudioSettings.EffectsVolume = (float)SliderEffectsVolume.Value;
         AudioSettings.MusicVolume = (float)SliderMusicVolume.Value;
-        AudioSettings.HelpVoiceVolume = (float)SliderHelpVoiceVolume.Value;
+        AudioSettings.VoiceVolume = (float)SliderVoiceVolume.Value;
         AudioSettings.SoundQuality = ComboBoxSoundQuality.SelectedIndex switch
         {
             1 => "Medium",
@@ -367,15 +350,48 @@ public partial class SettingsGear : UserControl
     private void SliderMusicVolume_OnValueChanged(object? sender, Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
         => UpdateVolumeText(TextBlockMusicVolume, e.NewValue);
 
-    private void SliderHelpVoiceVolume_OnValueChanged(object? sender, Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
-        => UpdateVolumeText(TextBlockHelpVoiceVolume, e.NewValue);
+    private void SliderVoiceVolume_OnValueChanged(object? sender, Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        => UpdateVolumeText(TextBlockVoiceVolume, e.NewValue);
 
     private void SliderVoipPlaybackVolume_OnValueChanged(object? sender, Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
         => UpdateVolumeText(TextBlockVoipPlaybackVolume, e.NewValue);
 
     private void SliderVoipCaptureVolume_OnValueChanged(object? sender, Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
         => UpdateVolumeText(TextBlockVoipCaptureVolume, e.NewValue);
+    private void LoadGameConfigSettings()
+    {
+        var registry = Game.GetRegistry();
 
+        FpsLimit = registry.Get(Game.Id, "video.fpsLimit", 100);
+
+        if (!FpsLimits.Contains(FpsLimit))
+            FpsLimit = 100;
+
+        ComboBoxFpsLimit.ItemsSource =
+            FpsLimits.Select(x => $"{x} FPS").ToArray();
+
+        ComboBoxFpsLimit.SelectedIndex =
+            Array.IndexOf(FpsLimits, FpsLimit);
+
+        VoiceHelpEnabled =
+            registry.Get(Game.Id, "audio.voiceHelp", false);
+
+        CheckBoxVoiceHelp.IsChecked = VoiceHelpEnabled;
+    }
+
+    private void SaveGameConfigSettings()
+    {
+        var registry = Game.GetRegistry();
+
+        if (ComboBoxFpsLimit.SelectedIndex >= 0)
+        {
+            FpsLimit = FpsLimits[ComboBoxFpsLimit.SelectedIndex];
+            registry.Set(Game.Id, "video.fpsLimit", FpsLimit);
+        }
+
+        VoiceHelpEnabled = CheckBoxVoiceHelp.IsChecked == true;
+        registry.Set(Game.Id, "audio.voiceHelp", VoiceHelpEnabled);
+    }
     private async void OpenLogs_Click(object? sender, RoutedEventArgs e)
     {
         try
@@ -394,6 +410,8 @@ public partial class SettingsGear : UserControl
     {
         Dispatcher.UIThread.Post(() =>
         {
+            UpdateAllCheckBoxTexts();
+
             int antialiasingIndex = ComboBoxAntialiasing.SelectedIndex;
             int soundQualityIndex = ComboBoxSoundQuality.SelectedIndex;
 
@@ -421,26 +439,33 @@ public partial class SettingsGear : UserControl
             ComboBoxSoundQuality.SelectedIndex = soundQualityIndex;
         });
     }
-    private void LoadWindowSettings()
+    private void ConfigureCheckBoxText(CheckBox checkBox)
     {
-        var registry = Game.GetRegistry();
+        checkBox.IsCheckedChanged += (_, _) =>
+            UpdateCheckBoxText(checkBox);
 
-        CheckBoxOpenMaximized.IsChecked =
-            registry.Get("launcher", "openMaximized", false);
+        UpdateCheckBoxText(checkBox);
     }
 
-    private void SaveWindowSettings()
+    private void UpdateCheckBoxText(CheckBox checkBox)
     {
-        var registry = Game.GetRegistry();
+        checkBox.Content = Locale.Get(
+            checkBox.IsChecked == true ? "Enabled" : "Disabled");
+    }
 
-        if (!registry.HasSection("launcher"))
-            registry.AddSection("launcher");
-
-        registry.Set(
-            "launcher",
-            "openMaximized",
-            CheckBoxOpenMaximized.IsChecked == true
-        );
+    private void UpdateAllCheckBoxTexts()
+    {
+        foreach (var checkBox in new[]
+        {
+        CheckBoxBloom,
+        CheckBoxVoiceHelp,
+        CheckBoxVoipEnabled,
+        CheckBoxVoipPushToTalk,
+        CheckBoxVoipBoost
+    })
+        {
+            UpdateCheckBoxText(checkBox);
+        }
     }
     private async void ButtonSave_OnClick(object? sender, RoutedEventArgs e)
     {
@@ -449,9 +474,10 @@ public partial class SettingsGear : UserControl
             SaveLanguageSettings();
             if (!SaveGameLanguage())
                 return;
-            SaveWindowSettings();
             SaveVideoSettings();
             SaveAudioSettings();
+            SaveGameConfigSettings();
+
             if (DataContext is IDialogContext ctx)
                 ctx.Close();
         }

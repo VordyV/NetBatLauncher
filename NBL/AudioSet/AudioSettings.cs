@@ -19,7 +19,7 @@ public class AudioSettings
 
     public double EffectsVolume { get; set; }
     public double MusicVolume { get; set; }
-    public double HelpVoiceVolume { get; set; }
+    public double VoiceVolume { get; set; }
 
     public bool EnglishOnlyVoices { get; set; }
     public bool EnableEAX { get; set; }
@@ -68,7 +68,7 @@ public class AudioSettings
                 settings.MusicVolume = GetDouble(trimmed);
 
             else if (trimmed.StartsWith("AudioSettings.setHelpVoiceVolume"))
-                settings.HelpVoiceVolume = GetDouble(trimmed);
+                settings.VoiceVolume = GetDouble(trimmed);
 
             else if (trimmed.StartsWith("AudioSettings.setEnglishOnlyVoices"))
                 settings.EnglishOnlyVoices = GetBool(trimmed);
@@ -119,7 +119,7 @@ public class AudioSettings
                 lines[i] = $"AudioSettings.setMusicVolume {FormatDouble(MusicVolume)}";
 
             else if (trimmed.StartsWith("AudioSettings.setHelpVoiceVolume"))
-                lines[i] = $"AudioSettings.setHelpVoiceVolume {FormatDouble(HelpVoiceVolume)}";
+                lines[i] = $"AudioSettings.setHelpVoiceVolume {FormatDouble(VoiceVolume)}";
 
             else if (trimmed.StartsWith("AudioSettings.setEnglishOnlyVoices"))
                 lines[i] = $"AudioSettings.setEnglishOnlyVoices {(EnglishOnlyVoices ? 1 : 0)}";

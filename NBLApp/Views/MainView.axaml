@@ -47,8 +47,10 @@
 				<TabStripItem x:Name="TabMain" Content="{loc:Translate Main}"/>
 				<TabStripItem x:Name="TabHeadquarters" Content="{loc:Translate Headquarters}"/>
 				<TabStripItem x:Name="TabCommunity" Content="{loc:Translate Community}"/>
-				<TabStripItem x:Name="TabSupport" Content="{loc:Translate Support}"/>
+				<TabStripItem x:Name="TabNews" Content="{loc:Translate News}"/>
 				<TabStripItem x:Name="TabMaps" Content="{loc:Translate Maps}"/>
+				<TabStripItem x:Name="TabCustomization" Content="{loc:Translate Customization}"/>
+				<TabStripItem x:Name="TabTools" Content="{loc:Translate Tools}"/>
 				<TabStripItem x:Name="TabLeaderboard" Content="{loc:Translate Leaderboard}"/>
 				<TabStripItem x:Name="TabBanlist" Content="{loc:Translate Banlist}"/>
                 <TabStrip.Styles>
