@@ -12,7 +12,7 @@ public class GameAudioSettings
     public string SoundQuality { get; set; } = "High";
     public float EffectsVolume { get; set; }
     public float MusicVolume { get; set; }
-    public float HelpVoiceVolume { get; set; }
+    public float VoiceVolume { get; set; }
     public bool EnglishOnlyVoices { get; set; }
     public bool EnableEAX { get; set; }
 }

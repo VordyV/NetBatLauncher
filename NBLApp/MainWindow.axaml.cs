@@ -1,4 +1,4 @@
-using System;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
@@ -6,6 +6,7 @@ using NBL;
 using NBLApp.Controls;
 using NBLApp.Localization;
 using NBLApp.Views;
+using System;
 using System.Threading.Tasks;
 using Window = Avalonia.Controls.Window;
 using WindowNotificationManager = Ursa.Controls.WindowNotificationManager;
@@ -14,10 +15,11 @@ namespace NBLApp;
 
 public partial class MainWindow : Window
 {
-    protected bool IsMaximum = false;
     protected Launcher Launcher;
     protected ViewPresenter<Launcher> ViewPresenter;
     protected WindowNotificationManager NotificationManager;
+    private const double BaseWidth = 1600;
+    private const double BaseHeight = 900;
     public string LauncherTitle => Locale.Get("LauncherTitle");
     public MainWindow()
     {
@@ -47,6 +49,18 @@ public partial class MainWindow : Window
         this.MainContent.Content = this.ViewPresenter.Content;
         this.ViewPresenter.LoadView("main", this.Launcher.GetGames()[0]);
 
+        this.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == WindowStateProperty)
+            {
+                if (WindowState == WindowState.Maximized)
+                    WindowChrome.SetMaximizedState();
+                else
+                    WindowChrome.SetMinimizedState();
+            }
+        };
+        WindowChrome.SetMinimizedState();
+
     }
     private void Locale_LanguageChanged(object? sender, EventArgs e)
     {
@@ -56,34 +70,27 @@ public partial class MainWindow : Window
 
     private Task OnLoaded()
     {
-        var registry = this.Launcher.Registry;
-
-        if (!registry.HasSection("launcher"))
-            registry.AddSection("launcher");
-
-        bool openMaximized = registry.Get(
-            "launcher",
-            "openMaximized",
-            false
-        );
-
-        var screen = TopLevel.GetTopLevel(this)?.Screens.ScreenFromWindow(this);
+        var screen = Screens.ScreenFromWindow(this);
 
         if (screen != null)
         {
-            Width = Math.Min(1640, screen.WorkingArea.Width / screen.Scaling);
-            Height = Math.Min(940, screen.WorkingArea.Height / screen.Scaling);
-        }
+            var area = screen.WorkingArea;
+            double scale = screen.Scaling;
 
-        if (openMaximized)
-        {
-            this.WindowState = WindowState.Maximized;
-            this.IsMaximum = true;
+            Width = Math.Min(1640, area.Width / scale);
+            Height = Math.Min(940, area.Height / scale);
+
+            int windowWidth = (int)Math.Round(Width * scale);
+            int windowHeight = (int)Math.Round(Height * scale);
+
+            int x = area.X + (area.Width - windowWidth) / 2;
+            int y = area.Y + (area.Height - windowHeight) / 2;
+
+            Position = new PixelPoint(x, y);
         }
 
         return Task.CompletedTask;
     }
-
     private void Window_OnClickHide(object? sender, RoutedEventArgs e)
     {
         this.WindowState = WindowState.Minimized;
@@ -100,9 +107,16 @@ public partial class MainWindow : Window
             this.WindowState = WindowState.Normal;
         }
 
-        this.IsMaximum = this.WindowState == WindowState.Maximized;
     }
 
+
+    private double CalculateScale(double width, double height)
+    {
+        return Math.Min(
+            width / BaseWidth,
+            height / BaseHeight
+        );
+    }
     private void Window_OnClickClose(object? sender, RoutedEventArgs e)
     {
         this.Close();

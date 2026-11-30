@@ -243,11 +243,14 @@
   <data name="AudioSettings" xml:space="preserve">
     <value>АУДИО</value>
   </data>
+  <data name="EffectsVolume" xml:space="preserve">
+    <value>Звук эффектов</value>
+  </data>
   <data name="MusicVolume" xml:space="preserve">
     <value>Громкость музыки</value>
   </data>
-  <data name="HelpVoiceVolume" xml:space="preserve">
-    <value>Громкость голосового помощника</value>
+  <data name="VoiceVolume" xml:space="preserve">
+    <value>Громкость голоса персонажей</value>
   </data>
   <data name="SoundQuality" xml:space="preserve">
     <value>Качество звука</value>
@@ -256,7 +259,7 @@
     <value>Голосовой чат</value>
   </data>
   <data name="VoipPlaybackVolume" xml:space="preserve">
-    <value>Громкость воспроизведения</value>
+    <value>Громкость игроков</value>
   </data>
   <data name="VoipCaptureVolume" xml:space="preserve">
     <value>Громкость микрофона</value>
@@ -401,9 +404,6 @@
   </data>
   <data name="DescWidescreen" xml:space="preserve">
     <value>Игровое окно сможет поддерживать не только формат 4:3, но и 16:9</value>
-  </data>
-  <data name="EffectsVolume" xml:space="preserve">
-    <value>Звук эффектов</value>
   </data>
   <data name="DescFullscreen" xml:space="preserve">
     <value>Игра запускается в полноэкранном режиме (если игра не запускается в widescreen моде)</value>
@@ -605,5 +605,23 @@
   </data>
   <data name="LaunchSettingsShortcutSuccess" xml:space="preserve">
     <value>Успешно!</value>
+  </data>
+  <data name="News" xml:space="preserve">
+    <value>НОВОСТИ</value>
+  </data>
+  <data name="Tools" xml:space="preserve">
+    <value>ИНСТРУМЕНТЫ</value>
+  </data>
+  <data name="FpsLimit" xml:space="preserve">
+    <value>Ограничение FPS</value>
+  </data>
+  <data name="VoiceHelp" xml:space="preserve">
+    <value>Голосовой помощник</value>
+  </data>
+  <data name="Disabled" xml:space="preserve">
+    <value>Выключено</value>
+  </data>
+  <data name="Customization" xml:space="preserve">
+    <value>КАСТОМИЗАЦИЯ</value>
   </data>
 </root>
