@@ -29,10 +29,11 @@ class GameClient(BaseModel):
 	short_name: str
 	files: bool
 	reference: bool
-	address: str | None
+	ms_address: str | None
+	ms_enckey: str | None
 
 class GameClients(BaseModel):
-	gameid: str
+	gameid: str | None
 	clients: list[GameClient] = []
 
 class Game(BaseModel):

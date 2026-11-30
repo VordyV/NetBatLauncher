@@ -2,5 +2,8 @@ class ServiceException(Exception): pass
 class NotFoundSException(ServiceException): pass
 class GameNotFoundSException(NotFoundSException): pass
 class GameClientNotFoundSException(NotFoundSException): pass
+class GameClientIdentAmbiguousSException(ServiceException): pass
 class GameModNotFoundSException(NotFoundSException): pass
 class ManifestNotFoundSException(NotFoundSException): pass
+class GameServerAddressPortDuplSException(ServiceException): pass
+class GameServerNameDuplSException(ServiceException): pass

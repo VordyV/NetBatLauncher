@@ -7,10 +7,14 @@ from tortoise import Tortoise
 from .views import router
 from .services import *
 from .models import *
-from .admin_panel_views import GameAPView, FileManifestAPView, StorageTaskAPView, FileAPView, GameModAPView, GameClientAPView, GameServerAPView, GameServerDataAPView, NewsAPView
+from .admin_panel_views import GameAPView, FileManifestAPView, StorageTaskAPView, FileAPView, GameModAPView, GameClientAPView, GameServerAPView, NewsAPView
 from .storage import LocalStorage, Storage
 from jinja2 import FileSystemLoader
 from pathlib import Path
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler import events
+from .game_server_scanner import GameServerScanner
+from opengsq.protocols.battlefield2 import Battlefield2
 import os
 import nbl_server
 
@@ -33,6 +37,8 @@ class NetBatLauncherServer:
 		self.__game_disclaimer_service = GameDisclaimerService(self)
 		self.__news_service = NewsService(self)
 		self.__file_service = FileService(self)
+		self.__task_scheduler = AsyncIOScheduler()
+		self.__player_count: dict[str, int] = {}
 		self.__storages = {
 			"local": LocalStorage
 		}
@@ -70,11 +76,13 @@ class NetBatLauncherServer:
 		self.__tsl.protection.register_permission("gameservers.create", "Create Game Servers", "Allows adding game servers")
 		self.__tsl.protection.register_permission("gameservers.update", "Update Game Servers", "Allows editing game server information")
 		self.__tsl.protection.register_permission("gameservers.delete", "Delete Game Servers", "Allows deleting game servers")
-		self.__tsl.protection.register_permission("gameserverdata.read", "Read Game Server Data", "Allows viewing discovered game server data")
 		self.__tsl.protection.register_permission("news.read", "Read News", "Allows viewing news")
 		self.__tsl.protection.register_permission("news.create", "Create News", "Allows publishing news")
 		self.__tsl.protection.register_permission("news.update", "Update News", "Allows editing news")
 		self.__tsl.protection.register_permission("news.delete", "Delete News", "Allows deleting news")
+
+		self.__task_scheduler.add_job(self._on_task_gss, "interval", args=(), minutes=15)
+		self.__task_scheduler.add_job(self._on_task_player_count, "interval", args=(), minutes=2)
 
 	@property
 	def app(self) -> FastAPI: return self.__app
@@ -115,6 +123,42 @@ class NetBatLauncherServer:
 	@property
 	def file_service(self) -> FileService: return self.__file_service
 
+	@property
+	def player_count(self) -> dict[str, int]: return self.__player_count
+
+	async def _on_task_gss(self):
+		clients = await self.game_client_service.get_all()
+		for client in clients.clients:
+			if not client.ms_address or not client.ms_enckey: continue
+			try:
+				data = await GameServerScanner.get_server_list(host=client.ms_address, port=28910, key=client.ms_enckey, timeout=5.0)
+				if not data: continue
+				for serv in data["servers"]:
+					try:
+						await self.game_server_service.add(client_id=client.ident, address=serv["ip"], query_port=serv["port"], name=serv.get("data", {}).get("hostname", ""))
+					except GameServerAddressPortDuplSException:
+						continue
+					except Exception as e:
+						pass
+			except Exception as e:
+				continue
+
+	async def _on_task_player_count(self):
+		for client in await GameClientModel.filter().all():
+
+			num = 0
+			for server in await GameServerModel.filter(client=client).all():
+				try:
+					gs3 = Battlefield2(host=server.address, port=server.query_port, timeout=3.0)
+					data = await gs3.get_status()
+					num += int(data.info.get("numplayers", 0))
+				except TimeoutError:
+					continue
+				except Exception as e:
+					print(4, e)
+
+			self.__player_count[client.ident] = num
+
 	async def _service_exception_handler(self, request: Request, exc: ServiceException) -> JSONResponse:
 		status_code = 404 if isinstance(exc, NotFoundSException) else 400
 		return JSONResponse(status_code=status_code, content={"detail": str(exc) or "Service error"})
@@ -128,17 +172,18 @@ class NetBatLauncherServer:
 		# TODO: Replace with migrations at release
 		await Tortoise.generate_schemas(safe=True)
 
-		self.__tsl.admin_panel.add_view(NewsAPView(self, NewsModel))
-		self.__tsl.admin_panel.add_view(GameAPView(self, GameModel))
-		self.__tsl.admin_panel.add_view(GameClientAPView(self, GameClientModel))
-		self.__tsl.admin_panel.add_view(GameModAPView(self, GameModModel))
-		self.__tsl.admin_panel.add_view(GameServerAPView(self, GameServerModel))
-		self.__tsl.admin_panel.add_view(GameServerDataAPView(self, GameServerDataModel))
-		self.__tsl.admin_panel.add_view(FileAPView(self, FileModel))
-		self.__tsl.admin_panel.add_view(StorageTaskAPView(self, StorageTaskModel))
-		self.__tsl.admin_panel.add_view(FileManifestAPView(self, FileManifestModel))
+		self.__tsl.admin_panel.add_view(NewsAPView(self, NewsModel, icon="fa-solid fa-newspaper"))
+		self.__tsl.admin_panel.add_view(GameAPView(self, GameModel, icon="fa-solid fa-dice-d6"))
+		self.__tsl.admin_panel.add_view(GameClientAPView(self, GameClientModel, icon="fa-solid fa-chess-rook"))
+		self.__tsl.admin_panel.add_view(GameModAPView(self, GameModModel, icon="fa-solid fa-chess-board"))
+		self.__tsl.admin_panel.add_view(GameServerAPView(self, GameServerModel, icon="fa-solid fa-server"))
+		self.__tsl.admin_panel.add_view(FileAPView(self, FileModel, icon="fa-solid fa-file"))
+		self.__tsl.admin_panel.add_view(StorageTaskAPView(self, StorageTaskModel, icon="fa-solid fa-list-ul"))
+		self.__tsl.admin_panel.add_view(FileManifestAPView(self, FileManifestModel, icon="fa-solid fa-file-contract"))
 		await self.__tsl.start()
+		self.__task_scheduler.start()
 		self.__tsl.admin_panel.app.state.core = self
 		yield
 		await self.__tsl.stop()
+		self.__task_scheduler.shutdown()
 		await Tortoise.close_connections()

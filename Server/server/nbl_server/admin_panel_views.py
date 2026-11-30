@@ -37,7 +37,7 @@ class GameAPView(APView):
 
 		model = GameMLTextModel
 		fk_attr = "game"
-		fields = [EnumField("lang_code", enum=Language, label="Language", required=True), TinyMCEEditorField("text", label="Text", required=True, version_tinymce="6.4", toolbar="undo redo | formatselect | bold italic backcolor forecolor fontsize | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | removeformat | link unlink", extra_options={"plugins": ["link", "lists", "autolink"], "default_link_target": "_blank", "link_assume_external_targets": True})]
+		fields = [EnumField("lang_code", enum=Language, label="Language", required=True), TinyMCEEditorField("text", label="Text", version_tinymce="6.4", toolbar="undo redo | formatselect | bold italic backcolor forecolor fontsize | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | removeformat | link unlink", extra_options={"plugins": ["link", "lists", "autolink"], "default_link_target": "_blank", "link_assume_external_targets": True})]
 		extra = 0
 		menu_label = "Disclaimers"
 
@@ -207,11 +207,17 @@ class GameClientAPView(APView):
 		manifest = await FileManifestModel.get_or_none(id=obj.file_manifest_id)
 		return manifest.ident if manifest else ""
 
+	@staticmethod
+	async def _getter_player_count(request, obj):
+		state = request.app.state.parent_state
+		core = state.core
+		return core.player_count.get(obj.ident, 0)
+
 	fields = [
 		HasOne("game", key="game-model"),
-		StringField("ident", label="ID", required=True),
-		StringField("name", label="Name", required=True, copy_to_clipboard=True),
-		StringField("short_name", label="Short name", required=True, copy_to_clipboard=True),
+		StringField("ident", label="ID", required=True, copy_to_clipboard=True),
+		StringField("name", label="Name", required=True),
+		StringField("short_name", label="Short name", required=True),
 		BooleanField("reference", label="Reference", exclude_from_create=True, exclude_from_edit=True),
 		DateTimeField("created_at", label="Creation time", read_only=True, exclude_from_edit=True, exclude_from_create=True),
 		DateTimeField("modified", label="Update time", read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
@@ -220,6 +226,7 @@ class GameClientAPView(APView):
 		FileField("file", label="Game files", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True),
 		StringField("master_server_address", label="Master server address", exclude_from_list=True),
 		StringField("master_server_enctypex_key", label="Master server key", exclude_from_list=True),
+		IntegerField("player_count", label="Players", getter=_getter_player_count, exclude_from_edit=True, exclude_from_create=True)
 	]
 
 	async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
@@ -352,7 +359,6 @@ class GameServerAPView(APView):
 	menu_label = "Game servers"
 
 	fields = [
-		HasOne("game", key="game-model"),
 		HasOne("client", key="game-client-model"),
 		StringField("ident", label="ID", required=True, copy_to_clipboard=True),
 		StringField("name", label="Name", required=True),
@@ -361,26 +367,6 @@ class GameServerAPView(APView):
 		StringField("address", label="IP address", exclude_from_list=True),
 		IntegerField("query_port", label="Query port", exclude_from_list=True),
 	]
-
-
-class GameServerDataAPView(APView):
-
-	permission_read = "gameserverdata.read"
-	action_permissions: dict[str, str] = {}
-
-	menu_label = "Game server data"
-
-	fields = [
-		"client",
-		StringField("name", label="Name"),
-		IPAddressField("address", label="IP Address"),
-		IntegerField("query_port", label="Query port"),
-		DateTimeField("created_at", label="Added on"),
-	]
-
-	def can_create(self, request: Request) -> bool: return False
-	def can_edit(self, request: Request) -> bool: return False
-	def can_delete(self, request: Request) -> bool: return False
 
 
 class NewsAPView(APView):
@@ -405,9 +391,15 @@ class NewsAPView(APView):
 
 	menu_label = "News"
 
+	@staticmethod
+	async def _getter_title(request, obj):
+		txt = await NewsMLTextModel.filter(news_id=obj.id).first()
+		return "" if not txt else txt.title
+
 	fields = [
-		StringField("ident", label="ID", exclude_from_edit=True, exclude_from_create=True),
-		HasOne("account", key="account-model", label="Account", exclude_from_edit=True, exclude_from_create=True),
+		StringField("ident", label="ID", exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
+		StringField("title", label="Title", getter=_getter_title, exclude_from_edit=True, exclude_from_create=True),
+		HasOne("account", key="account-model", label="Account", exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
 		StringField("account_name", label="Author", exclude_from_edit=True, exclude_from_create=True),
 		DateTimeField("created_at", label="Creation time", read_only=True, exclude_from_edit=True, exclude_from_create=True),
 		DateTimeField("modified", label="Update time", read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),

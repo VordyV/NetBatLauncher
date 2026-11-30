@@ -58,14 +58,15 @@ class GameClientService(Service):
 		return client
 
 	def _schema(self, client: GameClientModel) -> GameClient:
-		return GameClient(ident=client.ident, name=client.name, short_name=client.short_name, files=client.file_manifest_id is not None, reference=client.reference, address=client.master_server_address)
+		return GameClient(ident=client.ident, name=client.name, short_name=client.short_name, files=client.file_manifest_id is not None, reference=client.reference, ms_address=client.master_server_address, ms_enckey=client.master_server_enctypex_key)
 
 	async def get(self, game: GameModel, ident: str) -> GameClient:
 		return self._schema(await self.get_from_ident(game, ident))
 
-	async def get_all(self, game: GameModel) -> GameClients:
-		clients = await GameClientModel.filter(game=game).all()
-		return GameClients(clients=[self._schema(client) for client in clients], gameid=game.ident)
+	async def get_all(self, game: GameModel | None = None) -> GameClients:
+		if game: clients = await GameClientModel.filter(game=game).all()
+		else: clients = await GameClientModel.filter().all()
+		return GameClients(clients=[self._schema(client) for client in clients], gameid=game.ident if game else None)
 
 
 class GameModService(Service):
@@ -98,6 +99,28 @@ class GameServerService(Service):
 			servers.extend(self._schema(server, client) for server in await GameServerModel.filter(client=client).all())
 			servers.extend(self._schema(server, client) for server in await GameServerDataModel.filter(client=client).all())
 		return GameServers(servers=servers)
+
+	async def add(self, client_id: int | str, address: str, query_port: int, name: str) -> GameServerData:
+		if isinstance(client_id, int):
+			client = await GameClientModel.get_or_none(id=client_id)
+		else:
+			clients = await GameClientModel.filter(ident=client_id).all()
+
+			if len(clients) > 1:
+				raise GameClientIdentAmbiguousSException(f"Game client ident '{client_id}' is not unique; use its database ID instead")
+
+			client = clients[0] if clients else None
+
+		if not client: raise GameClientNotFoundSException(f"Game client '{client_id}' not found")
+
+		if await GameServerModel.filter(client=client, address=address, query_port=query_port).exists():
+			raise GameServerAddressPortDuplSException(f"Game server '{address}:{query_port}' already exists for client '{client.ident}'")
+
+		#if await GameServerModel.filter(client=client, name=name).exists():
+		#	raise GameServerNameDuplSException(f"Game server '{name}' already exists for client '{client.ident}'")
+
+		server = await GameServerModel.create(ident=uuid.uuid4().hex, client=client, address=address, query_port=query_port, name=name)
+		return self._schema(server, client)
 
 
 class FileManifestService(Service):
