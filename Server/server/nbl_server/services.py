@@ -89,7 +89,7 @@ class GameModService(Service):
 
 class GameServerService(Service):
 
-	def _schema(self, server: GameServerModel | GameServerDataModel, client: GameClientModel) -> GameServerData:
+	def _schema(self, server: GameServerModel, client: GameClientModel) -> GameServerData:
 		return GameServerData(address=server.address, query_port=server.query_port, name=server.name, clientid=client.ident)
 
 	async def get_all(self, target: GameModel | GameClientModel) -> GameServers:
@@ -97,7 +97,6 @@ class GameServerService(Service):
 		servers = []
 		for client in clients:
 			servers.extend(self._schema(server, client) for server in await GameServerModel.filter(client=client).all())
-			servers.extend(self._schema(server, client) for server in await GameServerDataModel.filter(client=client).all())
 		return GameServers(servers=servers)
 
 	async def add(self, client_id: int | str, address: str, query_port: int, name: str) -> GameServerData:
