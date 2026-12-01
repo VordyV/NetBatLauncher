@@ -15,6 +15,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler import events
 from .game_server_scanner import GameServerScanner
 from opengsq.protocols.battlefield2 import Battlefield2
+from fastapi.responses import Response
 import os
 import nbl_server
 
@@ -48,6 +49,7 @@ class NetBatLauncherServer:
 		self.__tsl.app.include_router(router)
 
 		self.__app.add_exception_handler(ServiceException, self._service_exception_handler)
+		self.__app.add_exception_handler(404, self._on_handler_exc_404)
 
 		storage = os.getenv("STORAGE", "local")
 		self.__storage: Storage | None = self.__storages.get(storage)
@@ -125,6 +127,9 @@ class NetBatLauncherServer:
 
 	@property
 	def player_count(self) -> dict[str, int]: return self.__player_count
+
+	async def _on_handler_exc_404(self, request, exc):
+		return Response(status_code=404)
 
 	async def _on_task_gss(self):
 		clients = await self.game_client_service.get_all()

@@ -1,0 +1,25 @@
+{% extends "@starlette-admin/base.html" %}
+
+{% block fonts %}
+    <link
+        rel="stylesheet"
+        href="{{ url_for('admin:static', path='css/inter.css') }}"
+    >
+
+    <style>
+        :root {
+            --tblr-font-sans-serif: 'InterVariable',
+                -apple-system,
+                BlinkMacSystemFont,
+                San Francisco,
+                Segoe UI,
+                Roboto,
+                Helvetica Neue,
+                sans-serif;
+        }
+
+        body {
+            font-feature-settings: "cv03", "cv04", "cv11";
+        }
+    </style>
+{% endblock %}
