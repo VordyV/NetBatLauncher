@@ -1,4 +1,4 @@
-name: Build and Deploy NetBatLauncherServer
+name: Build and Deploy API
 
 on:
   workflow_dispatch:
@@ -30,7 +30,7 @@ jobs:
           python -m pip install poetry
 
       - name: Install dependencies
-        run: poetry install --no-interaction --no-ansi
+        run: poetry install --no-interaction --no-ansi --no-root
 
       - name: Build executable
         shell: pwsh
