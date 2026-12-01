@@ -87,6 +87,35 @@ jobs:
           name: netbat-launcher-server
           path: dist
 
+      - name: Check remote server
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          password: ${{ secrets.SSH_PASSWORD }}
+          port: ${{ secrets.SSH_PORT }}
+          script: |
+            set -eu
+      
+            echo "=== Current user ==="
+            id
+      
+            echo "=== Apps directory ==="
+            mkdir -p /apps
+            ls -ld /apps
+      
+            echo "=== Write permissions ==="
+            if [ ! -w /apps ]; then
+              echo "ERROR: No write permission to /apps"
+              exit 1
+            fi
+      
+            echo "=== Tar availability ==="
+            command -v tar
+            tar --version | head -n 1
+      
+            echo "All checks passed"
+
       - name: Create remote directory
         uses: appleboy/ssh-action@v1
         with:
