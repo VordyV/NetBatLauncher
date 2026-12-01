@@ -97,20 +97,76 @@ jobs:
           script: |
             mkdir -p /apps
 
-      - name: Upload executable via SCP
-        uses: appleboy/scp-action@v1
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USERNAME }}
-          password: ${{ secrets.SSH_PASSWORD }}
-          port: ${{ secrets.SSH_PORT }}
+      - name: Install sshpass
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y sshpass
       
-          source: "dist/NetBatLauncherServer.exe"
-          target: "/apps/"
+      - name: Upload executable via SSH
+        shell: bash
+        env:
+          SSHPASS: ${{ secrets.SSH_PASSWORD }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
       
-          tar_tmp_path: "/tmp"
-          strip_components: 1
-          overwrite: true
-          debug: true
-          timeout: 60s
-          command_timeout: 10m
+        run: |
+          set -euo pipefail
+      
+          FILE="dist/NetBatLauncherServer.exe"
+          REMOTE_FILE="/apps/NetBatLauncherServer.exe"
+      
+          echo "Checking local file..."
+          test -f "$FILE"
+      
+          echo "Uploading file through SSH..."
+      
+          REMOTE_COMMAND='
+            set -eu
+      
+            if [ ! -d /apps ]; then
+              echo "ERROR: /apps does not exist" >&2
+              exit 1
+            fi
+      
+            if [ ! -w /apps ]; then
+              echo "ERROR: No write permission to /apps" >&2
+              ls -ld /apps >&2
+              exit 1
+            fi
+      
+            cat > /apps/NetBatLauncherServer.exe
+            chmod 755 /apps/NetBatLauncherServer.exe
+          '
+      
+          sshpass -e ssh \
+            -T \
+            -p "$SSH_PORT" \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=30 \
+            "$SSH_USERNAME@$SSH_HOST" \
+            "$REMOTE_COMMAND" \
+            < "$FILE"
+      
+          echo "Checking uploaded file..."
+      
+          LOCAL_SHA=$(sha256sum "$FILE" | cut -d ' ' -f 1)
+      
+          REMOTE_SHA=$(sshpass -e ssh \
+            -T \
+            -p "$SSH_PORT" \
+            -o StrictHostKeyChecking=accept-new \
+            "$SSH_USERNAME@$SSH_HOST" \
+            "sha256sum $REMOTE_FILE")
+      
+          REMOTE_SHA="${REMOTE_SHA%% *}"
+      
+          echo "Local SHA256:  $LOCAL_SHA"
+          echo "Remote SHA256: $REMOTE_SHA"
+      
+          if [ "$LOCAL_SHA" != "$REMOTE_SHA" ]; then
+            echo "ERROR: File integrity verification failed!"
+            exit 1
+          fi
+      
+          echo "Upload completed successfully!"
