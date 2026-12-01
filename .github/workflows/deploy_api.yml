@@ -8,8 +8,8 @@ permissions:
 
 jobs:
   build:
-    name: Build Windows executable
-    runs-on: windows-latest
+    name: Build Linux executable
+    runs-on: ubuntu-24.04
 
     defaults:
       run:
@@ -30,54 +30,57 @@ jobs:
           python -m pip install poetry
 
       - name: Install dependencies
-        run: poetry install --no-interaction --no-ansi --no-root
+        run: |
+          poetry install --no-interaction --no-ansi --no-root --with build
+
+      - name: Verify PyInstaller
+        run: poetry run python -m PyInstaller --version
 
       - name: Build executable
-        shell: pwsh
+        shell: bash
         run: |
-          poetry run pyinstaller `
-            --noconfirm `
-            --clean `
-            --onefile `
-            --console `
-            --name NetBatLauncherServer `
-            --distpath dist `
-            --workpath build/pyinstaller `
-            --specpath . `
-            --hidden-import=tessellock.models `
-            --hidden-import=tessellock.sadaps `
-            --hidden-import=nbl_server.models `
-            --hidden-import=tortoise.contrib.fastapi `
-            --collect-submodules=tortoise.backends.sqlite `
-            --collect-submodules=tortoise.backends.mysql `
-            --collect-all=aiosqlite `
-            --collect-all=asyncmy `
-            --collect-data=starlette_admin `
-            --collect-all=uvicorn `
-            --collect-all=apscheduler `
-            --collect-all=tzdata `
-            --add-data="tessellock/resources:tessellock/resources" `
-            --add-data="nbl_server/resources:nbl_server/resources" `
+          poetry run python -m PyInstaller \
+            --noconfirm \
+            --clean \
+            --onefile \
+            --console \
+            --name NetBatLauncherServer \
+            --distpath dist \
+            --workpath build/pyinstaller \
+            --specpath . \
+            --hidden-import=tessellock.models \
+            --hidden-import=tessellock.sadaps \
+            --hidden-import=nbl_server.models \
+            --hidden-import=tortoise.contrib.fastapi \
+            --collect-submodules=tortoise.backends.sqlite \
+            --collect-submodules=tortoise.backends.mysql \
+            --collect-all=aiosqlite \
+            --collect-all=asyncmy \
+            --collect-data=starlette_admin \
+            --collect-all=uvicorn \
+            --collect-all=apscheduler \
+            --collect-all=tzdata \
+            --add-data="tessellock/resources:tessellock/resources" \
+            --add-data="nbl_server/resources:nbl_server/resources" \
             main.py
 
       - name: Verify executable
-        shell: pwsh
         run: |
-          if (!(Test-Path "dist/NetBatLauncherServer.exe")) {
-            throw "Build failed: NetBatLauncherServer.exe not found"
-          }
+          test -f dist/NetBatLauncherServer
+          chmod +x dist/NetBatLauncherServer
+          file dist/NetBatLauncherServer
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
           name: netbat-launcher-server
-          path: Server/server/dist/NetBatLauncherServer.exe
+          path: Server/server/dist/NetBatLauncherServer
           if-no-files-found: error
           retention-days: 1
 
   deploy:
     name: Deploy to remote server
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: build
 
     steps:
@@ -93,52 +96,75 @@ jobs:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USERNAME }}
           password: ${{ secrets.SSH_PASSWORD }}
-          port: ${{ secrets.SSH_PORT }}
+          port: ${{ secrets.SSH_PORT || '22' }}
           script: |
-            mkdir -p /apps
+            set -eu
+
+            mkdir -p /apps/nblserver/server_api
+
+            if [ ! -w /apps/nblserver/server_api ]; then
+              echo "ERROR: No write permission to /apps/nblserver/server_api"
+              ls -ld /apps/nblserver/server_api
+              exit 1
+            fi
+
+            echo "Remote directory is ready"
 
       - name: Install sshpass
         run: |
           sudo apt-get update
           sudo apt-get install -y sshpass
-      
+
       - name: Upload executable via SSH
         shell: bash
         env:
           SSHPASS: ${{ secrets.SSH_PASSWORD }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
-      
+          SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+
         run: |
           set -euo pipefail
-      
-          FILE="dist/NetBatLauncherServer.exe"
-          REMOTE_FILE="/apps/NetBatLauncherServer.exe"
-      
+
+          FILE="dist/NetBatLauncherServer"
+          REMOTE_FILE="/apps/nblserver/server_api/NetBatLauncherServer"
+
           echo "Checking local file..."
           test -f "$FILE"
-      
-          echo "Uploading file through SSH..."
-      
+
+          echo "Uploading executable..."
+
           REMOTE_COMMAND='
             set -eu
-      
-            if [ ! -d /apps ]; then
-              echo "ERROR: /apps does not exist" >&2
+
+            TARGET_DIR="/apps/nblserver/server_api"
+            TARGET_FILE="$TARGET_DIR/NetBatLauncherServer"
+
+            if [ ! -d "$TARGET_DIR" ]; then
+              echo "ERROR: Target directory does not exist" >&2
               exit 1
             fi
-      
-            if [ ! -w /apps ]; then
-              echo "ERROR: No write permission to /apps" >&2
-              ls -ld /apps >&2
+
+            if [ ! -w "$TARGET_DIR" ]; then
+              echo "ERROR: No write permission to target directory" >&2
               exit 1
             fi
-      
-            cat > /apps/NetBatLauncherServer.exe
-            chmod 755 /apps/NetBatLauncherServer.exe
+
+            TMP_FILE=$(mktemp "$TARGET_DIR/.NetBatLauncherServer.XXXXXX")
+
+            trap '\''rm -f "$TMP_FILE"'\'' EXIT
+
+            cat > "$TMP_FILE"
+
+            chmod 755 "$TMP_FILE"
+
+            mv -f "$TMP_FILE" "$TARGET_FILE"
+
+            trap - EXIT
+
+            echo "File uploaded successfully"
           '
-      
+
           sshpass -e ssh \
             -T \
             -p "$SSH_PORT" \
@@ -147,26 +173,27 @@ jobs:
             "$SSH_USERNAME@$SSH_HOST" \
             "$REMOTE_COMMAND" \
             < "$FILE"
-      
-          echo "Checking uploaded file..."
-      
+
+          echo "Verifying uploaded file..."
+
           LOCAL_SHA=$(sha256sum "$FILE" | cut -d ' ' -f 1)
-      
+
           REMOTE_SHA=$(sshpass -e ssh \
             -T \
             -p "$SSH_PORT" \
             -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=30 \
             "$SSH_USERNAME@$SSH_HOST" \
-            "sha256sum $REMOTE_FILE")
-      
+            "sha256sum '$REMOTE_FILE'")
+
           REMOTE_SHA="${REMOTE_SHA%% *}"
-      
+
           echo "Local SHA256:  $LOCAL_SHA"
           echo "Remote SHA256: $REMOTE_SHA"
-      
+
           if [ "$LOCAL_SHA" != "$REMOTE_SHA" ]; then
-            echo "ERROR: File integrity verification failed!"
+            echo "ERROR: SHA256 mismatch!"
             exit 1
           fi
-      
-          echo "Upload completed successfully!"
+
+          echo "Deployment completed successfully!"
