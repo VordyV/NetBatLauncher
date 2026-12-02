@@ -9,6 +9,7 @@ from starlette_admin.flash import flash
 from .storage_task_status import StorageTaskStatus
 from starlette_admin.exceptions import ActionFailed
 from starlette_admin.actions import row_action
+from pathlib import Path
 from .language import Language
 from starlette_admin.exceptions import FormValidationError
 import os
@@ -16,7 +17,8 @@ import os
 
 _MAX_ARCHIVE_SIZE = 6 * 1024 ** 3
 
-_temp_storage = LocalStorage(base_dir=os.getenv("STORAGE_DIR"), name="temp")
+_STORAGE_DIR = Path(os.getenv("STORAGE_DIR") or "storage").expanduser().resolve()
+_temp_storage = LocalStorage(base_dir=_STORAGE_DIR, name="temp")
 
 async def _get_manifest_ident(request, obj):
 	manifest = await FileManifestModel.get_or_none(id=obj.file_manifest_id)
@@ -25,7 +27,71 @@ async def _get_manifest_ident(request, obj):
 async def _getter_sts_status(request: Request, obj):
 	return obj.status.name
 
-class GameAPView(APView):
+@dataclass
+class ProgressFileField(FileField):
+	form_template: str = "fields/form/progress_file.html"
+
+
+class FileUploadAPView(APView):
+
+	async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
+		self._prepare_file_processing(request, data)
+
+	async def before_edit(self, request: Request, data: dict[str, Any], obj: Any) -> None:
+		self._prepare_file_processing(request, data)
+
+	async def after_create(self, request: Request, obj: Any) -> None:
+		await self._start_file_processing(request, obj)
+
+	async def after_edit(self, request: Request, obj: Any) -> None:
+		await self._start_file_processing(request, obj)
+
+	@staticmethod
+	def _file_info_value(info: Any, key: str) -> Any:
+		return info.get(key) if isinstance(info, dict) else getattr(info, key, None)
+
+	def _prepare_file_processing(self, request: Request, data: dict[str, Any]) -> None:
+		info = data.get("file")
+		if isinstance(info, tuple):
+			info = info[0] if info else None
+		if isinstance(info, list):
+			if not info: return
+			if len(info) != 1: raise ActionFailed("Only one archive can be uploaded at a time")
+			info = info[0]
+		if not info:
+			return
+		storage = self._file_info_value(info, "storage")
+		if storage and storage != _temp_storage.name:
+			raise ActionFailed(f"Uploaded archive was saved to unexpected storage '{storage}'")
+		key = self._file_info_value(info, "key")
+		if not key:
+			filename = self._file_info_value(info, "filename")
+			if not filename: raise ActionFailed("Uploaded archive metadata does not contain a storage key")
+			key = "temp/" + Path(str(filename).replace("\\", "/")).name
+		key_path = Path(str(key).replace("\\", "/"))
+		root = Path(_temp_storage.base_dir).expanduser().resolve()
+		temp_root = (root / "temp").resolve()
+		if key_path.is_absolute() or ".." in key_path.parts: raise ActionFailed("Uploaded archive path is invalid")
+		path = (root / key_path).resolve()
+		if not path.is_relative_to(temp_root): raise ActionFailed("Uploaded archive path is invalid")
+		if not path.is_file(): raise ActionFailed("Uploaded archive was not found in temporary storage")
+		request.state.nbl_archive_path = path
+		request.state.nbl_upload_tracking_id = request.headers.get("x-nbl-upload-id")
+
+	async def _start_file_processing(self, request: Request, obj: Any) -> None:
+		path = getattr(request.state, "nbl_archive_path", None)
+		if path is None:
+			return
+		try:
+			ident = await self.core.storage.add_files(
+				path, target=obj, tracking_id=getattr(request.state, "nbl_upload_tracking_id", None)
+			)
+		except Exception as exc:
+			path.unlink(missing_ok=True)
+			raise ActionFailed(f"Could not queue archive processing: {exc}") from exc
+		flash(request, f"Archive accepted. Background processing started. Task ID: {ident}", category="info")
+
+class GameAPView(FileUploadAPView):
 
 	permission_read = "games.read"
 	permission_create = "games.create"
@@ -51,12 +117,12 @@ class GameAPView(APView):
 		DateTimeField("modified", label="Update time", read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
 		BooleanField("has_file_manifest", label="Files added", getter=lambda request, obj: obj.file_manifest_id is not None, read_only=True, exclude_from_create=True, exclude_from_edit=True),
 		StringField("file_manifest", label="Manifest ID", getter=_get_manifest_ident, copy_to_clipboard=True, exclude_from_create=True, exclude_from_edit=True, exclude_from_list=True),
-		FileField("file", label="Game files", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True),
+		ProgressFileField("file", label="Game files", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True),
 	]
 
 	inlines = [GameDisclaimerTextInline]
 
-	async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
+	"""async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
 		await self._add_files(request, data, obj)
 
 	async def before_edit(self, request: Request, data: dict[str, Any], obj: Any) -> None:
@@ -79,22 +145,31 @@ class GameAPView(APView):
 			flash(request,f"Files have been added, a manifest '{ident}' has been created", category="success")
 		else: flash(request,f"Files was not added: {task.error}", category="error")
 
-		#flash(request,f"A storage task '{ident}' was created", category="info")
+		#flash(request,f"A storage task '{ident}' was created", category="info")"""
 
 class StorageTaskAPView(APView):
 
 	permission_read = "storage.tasks.read"
 	action_permissions: dict[str, str] = {}
-
 	menu_label = "Storage tasks"
+	detail_template = "storage_task_ap_view/detail.html"
 
 	@staticmethod
 	async def _getter_status(request, obj):
 		return obj.status.name
 
+	@staticmethod
+	async def _getter_progress(request, obj):
+		state = request.app.state.parent_state
+		core = state.core
+		task = core.storage.get_task(obj.ident)
+		if task: return f"{task.progress:.1%}"
+		return "100%" if obj.status == StorageTaskStatus.Done else "—"
+
 	fields = [
 		StringField("ident", label="ID", copy_to_clipboard=True),
 		StringField("status", label="Status", getter=_getter_status),
+		StringField("progress", label="Progress", getter=_getter_progress),
 		DateTimeField("created_at", label="Creation time"),
 		StringField("error", label="Error", exclude_from_list=True),
 		TextAreaField("traceback", label="Traceback", exclude_from_list=True)
@@ -188,7 +263,7 @@ class FileManifestAPView(APView):
 		await self.core.storage.remove_files(obj)
 
 
-class GameClientAPView(APView):
+class GameClientAPView(FileUploadAPView):
 
 	permission_read = "gameclients.read"
 	permission_create = "gameclients.create"
@@ -223,13 +298,13 @@ class GameClientAPView(APView):
 		DateTimeField("modified", label="Update time", read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
 		BooleanField("has_file_manifest", label="Files added", getter=_getter_has_file_manifest, read_only=True, exclude_from_create=True, exclude_from_edit=True),
 		StringField("file_manifest", label="Manifest ID", getter=_get_manifest_ident, copy_to_clipboard=True, exclude_from_create=True, exclude_from_edit=True, exclude_from_list=True),
-		FileField("file", label="Game files", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True),
+		ProgressFileField("file", label="Game files", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True),
 		StringField("master_server_address", label="Master server address", exclude_from_list=True),
 		StringField("master_server_enctypex_key", label="Master server key", exclude_from_list=True),
 		IntegerField("player_count", label="Players", getter=_getter_player_count, exclude_from_edit=True, exclude_from_create=True)
 	]
 
-	async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
+	'''async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
 		await self._add_files(request, data, obj)
 
 	async def before_edit(self, request: Request, data: dict[str, Any], obj: Any) -> None:
@@ -250,7 +325,7 @@ class GameClientAPView(APView):
 			manifest = await FileManifestModel.get(ident=ident)
 			obj.file_manifest = manifest
 			flash(request,f"Files have been added, a manifest '{ident}' has been created", category="success")
-		else: flash(request,f"Files was not added: {task.error}", category="error")
+		else: flash(request,f"Files was not added: {task.error}", category="error")'''
 
 	@row_action(
 		name="set_reference",
@@ -272,7 +347,7 @@ class GameClientAPView(APView):
 		await client.save()
 
 
-class GameModAPView(APView):
+class GameModAPView(FileUploadAPView):
 
 	permission_read = "gamemods.read"
 	permission_create = "gamemods.create"
@@ -302,10 +377,10 @@ class GameModAPView(APView):
 		DateTimeField("modified", label="Update time", read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
 		BooleanField("has_file_manifest", label="Files added", getter=_getter_has_file_manifest, read_only=True, exclude_from_create=True, exclude_from_edit=True),
 		StringField("file_manifest", label="Manifest ID", getter=_get_manifest_ident, copy_to_clipboard=True, exclude_from_create=True, exclude_from_edit=True, exclude_from_list=True),
-		FileField("file", label="Game files", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True),
+		ProgressFileField("file", label="Game files", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True),
 	]
 
-	async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
+	'''async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
 		await self._add_files(request, data, obj)
 
 	async def before_edit(self, request: Request, data: dict[str, Any], obj: Any) -> None:
@@ -326,7 +401,7 @@ class GameModAPView(APView):
 			manifest = await FileManifestModel.get(ident=ident)
 			obj.file_manifest = manifest
 			flash(request,f"Files have been added, a manifest '{ident}' has been created", category="success")
-		else: flash(request,f"Files was not added: {task.error}", category="error")
+		else: flash(request,f"Files was not added: {task.error}", category="error")'''
 
 	@row_action(
 		name="set_default",

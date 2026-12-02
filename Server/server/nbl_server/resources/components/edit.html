@@ -1,0 +1,6 @@
+{% extends "@starlette-admin/edit.html" %}
+
+{% block script %}
+    {{ super() }}
+    {% include "scripts/upload_progress.html" %}
+{% endblock %}

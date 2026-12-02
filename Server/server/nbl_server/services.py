@@ -178,7 +178,9 @@ class StorageTaskService(Service):
 		if not model: return None
 		task = storage.get_task(ident)
 		progress = float(task.progress) if task else (1.0 if model.status == StorageTaskStatus.Done else 0.0)
-		return ManifestTask(id=model.ident, status=model.status.value, progress=progress, error=model.error)
+		last_activity = task.updated_at if task else model.created_at
+		error = task.error if task and task.error else model.error
+		return ManifestTask(id=model.ident, status=model.status.value, progress=progress, error=error, last_activity=last_activity)
 
 
 class GameDisclaimerService(Service):

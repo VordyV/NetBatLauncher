@@ -1,0 +1,375 @@
+<script>
+(() => {
+    if (window.__nblUploadProgressInstalled) return;
+    window.__nblUploadProgressInstalled = true;
+
+    const taskUrl = id => `/api/storage/tasks?manifestid=${encodeURIComponent(id)}`;
+    const labels = {
+        0: "Task created",
+        1: "Loading source data",
+        2: "Archive verification",
+        3: "Extracting ZIP archive",
+        4: "Writing files to storage",
+        5: "Processing completed",
+        6: "Processing cancelled",
+        7: "Processing error"
+    };
+
+    const fields = () => Array.from(document.querySelectorAll('input[type="file"][data-nbl-upload-progress]'));
+    const setInlineStatus = (input, message, isError = false) => {
+        const status = document.getElementById(`${input.id}-nbl-upload-status`);
+        if (!status) return;
+        status.textContent = message;
+        status.classList.toggle("text-danger", isError);
+        status.classList.toggle("text-success", !isError);
+    };
+    const formatBytes = value => {
+        if (!Number.isFinite(value) || value < 0) return "";
+        const units = ["B", "KB", "MB", "GB", "TB"];
+        let size = value, index = 0;
+        while (size >= 1024 && index < units.length - 1) { size /= 1024; index++; }
+        return `${size.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
+    };
+
+    const uploadFields = fields();
+    uploadFields.forEach(input => setInlineStatus(input, "The loading indicator is connected. Select a ZIP file and click Save"));
+    console.info("[NBL] upload progress monitor initialized", {fields: uploadFields.length});
+
+    function createOverlay() {
+        const root = document.createElement("div");
+        root.id = "nbl-upload-progress-overlay";
+        root.style.cssText = "position:fixed;inset:0;z-index:20000;background:rgba(0,0,0,.68);display:flex;align-items:center;justify-content:center;padding:20px";
+        root.innerHTML = `
+            <div class="card" style="width:min(580px,100%);box-shadow:0 12px 40px rgba(0,0,0,.35)">
+                <div class="card-body p-4">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true" data-spinner></span>
+                        <h3 class="card-title mb-0" data-title>Archive upload</h3>
+                    </div>
+                    <p class="text-muted mb-3" data-message>Preparing file transfer…</p>
+                    <div class="progress mb-2" style="height:14px">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="width:0%" data-bar></div>
+                    </div>
+                    <div class="d-flex justify-content-between small text-muted mb-3">
+                        <span data-stage>File transfer</span><span data-percent>0%</span>
+                    </div>
+                    <div class="alert alert-warning d-none mb-3" data-warning></div>
+                    <div class="small text-muted text-break" data-task></div>
+                    <div class="mt-3 d-none" data-actions></div>
+                </div>
+            </div>`;
+        document.body.appendChild(root);
+        return {
+            root,
+            title: root.querySelector("[data-title]"),
+            message: root.querySelector("[data-message]"),
+            stage: root.querySelector("[data-stage]"),
+            percent: root.querySelector("[data-percent]"),
+            bar: root.querySelector("[data-bar]"),
+            warning: root.querySelector("[data-warning]"),
+            task: root.querySelector("[data-task]"),
+            spinner: root.querySelector("[data-spinner]"),
+            actions: root.querySelector("[data-actions]")
+        };
+    }
+
+    function setProgress(ui, value, indeterminate = false) {
+        if (indeterminate) {
+            ui.bar.style.width = "35%";
+            ui.bar.classList.add("progress-bar-indeterminate");
+            ui.percent.textContent = "…";
+            ui.bar.removeAttribute("aria-valuenow");
+            return;
+        }
+        const percent = Math.max(0, Math.min(100, value));
+        ui.bar.classList.remove("progress-bar-indeterminate");
+        ui.bar.style.width = `${percent}%`;
+        ui.bar.setAttribute("aria-valuenow", String(percent));
+        ui.percent.textContent = `${percent.toFixed(1)}%`;
+    }
+
+    function addAction(ui, text, callback) {
+        ui.actions.replaceChildren();
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn btn-primary";
+        button.textContent = text;
+        button.addEventListener("click", callback);
+        ui.actions.appendChild(button);
+        ui.actions.classList.remove("d-none");
+    }
+
+    function hasSelectedUpload(form) {
+        return fields().some(input => input.form === form && input.files && input.files.length > 0);
+    }
+
+    function getSubmitterFromClick(target) {
+        if (!(target instanceof Element)) return null;
+        const button = target.closest('button, input[type="submit"], input[type="image"]');
+        if (!button) return null;
+        const type = (button.getAttribute("type") || (button.tagName === "BUTTON" ? "submit" : "")).toLowerCase();
+        return type === "submit" || type === "image" ? button : null;
+    }
+
+    function showValidationResponse(xhr) {
+        const contentType = xhr.getResponseHeader("content-type") || "";
+        if (!contentType.includes("text/html") || !xhr.responseText) return false;
+        const parsed = new DOMParser().parseFromString(xhr.responseText, "text/html");
+        if (!parsed.querySelector('[aria-invalid="true"], .is-invalid, .invalid-feedback, .alert-danger')) return false;
+        document.open();
+        document.write(xhr.responseText);
+        document.close();
+        return true;
+    }
+
+    function showServerError(ui, title, message, close) {
+        ui.title.textContent = title;
+        ui.message.textContent = message;
+        ui.spinner.classList.add("d-none");
+        addAction(ui, "Close", close);
+    }
+
+    function startUpload(form, submitter) {
+        if (form.dataset.nblUploadRunning === "1") return;
+        form.dataset.nblUploadRunning = "1";
+
+        const trackingId = crypto.randomUUID
+            ? crypto.randomUUID().replaceAll("-", "")
+            : Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
+        const ui = createOverlay();
+        ui.task.textContent = `Task ID: ${trackingId}`;
+        ui.message.textContent = "Transferring the file to the server. Do not close the page.";
+
+        try {
+            if (window.tinymce && typeof window.tinymce.triggerSave === "function") window.tinymce.triggerSave();
+            const formData = new FormData(form);
+            if (submitter && submitter.name) formData.append(submitter.name, submitter.value);
+            const action = submitter?.formAction || form.action || window.location.href;
+            const method = (submitter?.formMethod || form.method || "POST").toUpperCase();
+            const xhr = new XMLHttpRequest();
+            xhr.open(method, action, true);
+            xhr.setRequestHeader("X-NBL-Upload-ID", trackingId);
+            xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+
+            let uploadCompleted = false;
+            let responseCompleted = false;
+            let responseUrl = null;
+            let taskCompleted = false;
+            let taskFailed = false;
+            let polling = false;
+            let pollTimer = null;
+            let transferWatchdog = null;
+            let lastTransferActivity = Date.now();
+            const uploadStartedAt = Date.now();
+
+            function stopPolling() {
+                if (pollTimer !== null) window.clearInterval(pollTimer);
+                pollTimer = null;
+            }
+
+            function stopTransferWatchdog() {
+                if (transferWatchdog !== null) window.clearInterval(transferWatchdog);
+                transferWatchdog = null;
+            }
+
+            function closeOverlay() {
+                stopPolling();
+                stopTransferWatchdog();
+                ui.root.remove();
+                delete form.dataset.nblUploadRunning;
+            }
+
+            function showResponsePage() {
+                const contentType = xhr.getResponseHeader("content-type") || "";
+                if (!xhr.responseText || !contentType.includes("text/html")) return false;
+                document.open();
+                document.write(xhr.responseText);
+                document.close();
+                return true;
+            }
+
+            function completeIfReady() {
+                if (!taskCompleted || !responseCompleted || taskFailed || !responseUrl) return;
+                stopPolling();
+                stopTransferWatchdog();
+                ui.title.textContent = "Done";
+                ui.message.textContent = "Archive processed successfully. Opening the record…";
+                setProgress(ui, 100);
+                ui.spinner.classList.add("d-none");
+                window.location.assign(responseUrl);
+            }
+
+            xhr.upload.addEventListener("loadstart", () => { lastTransferActivity = Date.now(); });
+            xhr.upload.addEventListener("progress", event => {
+                lastTransferActivity = Date.now();
+                ui.warning.classList.add("d-none");
+                ui.title.textContent = "Archive upload";
+                ui.stage.textContent = "File transfer";
+                if (!event.lengthComputable) {
+                    ui.message.textContent = `${formatBytes(event.loaded)} transferred`;
+                    setProgress(ui, 0, true);
+                    return;
+                }
+                const percent = event.total ? event.loaded / event.total * 100 : 0;
+                ui.message.textContent = `${formatBytes(event.loaded)} of ${formatBytes(event.total)}`;
+                setProgress(ui, percent);
+            });
+
+            xhr.upload.addEventListener("load", () => {
+                uploadCompleted = true;
+                stopTransferWatchdog();
+                ui.title.textContent = "File transferred to the server";
+                ui.stage.textContent = "Waiting for processing";
+                ui.message.textContent = "Transfer complete. The server is saving the record and starting ZIP processing.";
+                setProgress(ui, 0, true);
+                pollTask();
+            });
+
+            xhr.upload.addEventListener("error", () => {
+                stopTransferWatchdog();
+                showServerError(ui, "File transfer error", "The browser could not transfer the file.", closeOverlay);
+            });
+
+            xhr.upload.addEventListener("abort", () => {
+                stopTransferWatchdog();
+                showServerError(ui, "Transfer cancelled", "The upload was cancelled by the browser.", closeOverlay);
+            });
+
+            xhr.addEventListener("load", () => {
+                responseCompleted = true;
+                responseUrl = xhr.responseURL || action;
+                if (xhr.status < 200 || xhr.status >= 400) {
+                    stopPolling();
+                    if (!showResponsePage()) showServerError(ui, "Failed to save the form", `The server returned HTTP ${xhr.status}.`, closeOverlay);
+                    return;
+                }
+                if (showValidationResponse(xhr)) {
+                    stopPolling();
+                    return;
+                }
+                completeIfReady();
+            });
+
+            xhr.addEventListener("error", () => {
+                responseCompleted = true;
+                responseUrl = action;
+                ui.warning.classList.remove("d-none");
+                ui.warning.textContent = "The connection to the server was lost. Checking whether processing continued using the task ID.";
+                if (!uploadCompleted) {
+                    showServerError(ui, "Connection interrupted", "The file transfer could not be confirmed. Check the file size and the Nginx logs.", closeOverlay);
+                }
+            });
+
+            async function pollTask() {
+                if (!uploadCompleted || polling || taskCompleted) return;
+                polling = true;
+                try {
+                    const response = await fetch(taskUrl(trackingId), {cache: "no-store", credentials: "same-origin"});
+                    if (response.status === 404) {
+                        const elapsed = Math.floor((Date.now() - uploadStartedAt) / 1000);
+                        ui.stage.textContent = "Waiting for the task to start";
+                        ui.message.textContent = "The file has been transferred. Waiting for the server to register the processing task.";
+                        setProgress(ui, 0, true);
+                        if (elapsed >= 30) {
+                            ui.warning.classList.remove("d-none");
+                            ui.warning.textContent = `The task has not appeared in the queue for ${elapsed} seconds. The server may be stuck while saving the form or starting the processing task. Check the application logs.`;
+                        }
+                        return;
+                    }
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    const task = await response.json();
+                    const status = Number(task.status);
+                    const lastActivity = task.last_activity ? Date.parse(task.last_activity) : Date.now();
+                    ui.stage.textContent = labels[status] || `Stage ${status}`;
+                    setProgress(ui, Number(task.progress || 0) * 100, status === 0 || status === 2);
+
+                    if (status === 3) {
+                        ui.title.textContent = "Extracting ZIP archive";
+                        ui.message.textContent = "The server is extracting the archive. The percentage is based on the amount of data extracted.";
+                    } else if (status === 4) {
+                        ui.title.textContent = "Saving files";
+                        ui.message.textContent = "Files are being copied to storage in chunks.";
+                    } else {
+                        ui.title.textContent = "Archive processing";
+                        ui.message.textContent = labels[status] || "The task is running.";
+                    }
+
+                    const idleSeconds = Number.isFinite(lastActivity) ? Math.max(0, Math.floor((Date.now() - lastActivity) / 1000)) : 0;
+                    if (idleSeconds >= 120 && ![5, 6, 7].includes(status)) {
+                        ui.warning.classList.remove("d-none");
+                        ui.warning.textContent = `The server has not updated the task status for ${Math.floor(idleSeconds / 60)} minutes. A long-running operation may be in progress, or processing may be stalled. Check Storage Tasks and the application log.`;
+                    } else {
+                        ui.warning.classList.add("d-none");
+                    }
+
+                    if (status === 5) {
+                        taskCompleted = true;
+                        stopPolling();
+                        completeIfReady();
+                    } else if (status === 6 || status === 7) {
+                        taskCompleted = true;
+                        taskFailed = true;
+                        stopPolling();
+                        showServerError(ui, status === 6 ? "Processing cancelled" : "Processing error", task.error || "Details are available in Storage Tasks.", closeOverlay);
+                    }
+                } catch (error) {
+                    ui.warning.classList.remove("d-none");
+                    ui.warning.textContent = `Failed to retrieve the task status: ${error.message}. Retrying.`;
+                } finally {
+                    polling = false;
+                }
+            }
+
+            pollTimer = window.setInterval(pollTask, 1200);
+            transferWatchdog = window.setInterval(() => {
+                if (uploadCompleted) { stopTransferWatchdog(); return; }
+                const idleSeconds = Math.floor((Date.now() - lastTransferActivity) / 1000);
+                if (idleSeconds >= 45) {
+                    ui.warning.classList.remove("d-none");
+                    ui.warning.textContent = `The browser has not received upload progress updates for ${idleSeconds} seconds. The connection may be slow, or the upload may be stalled. If the counter does not change, check the Network tab in DevTools and the Nginx logs.`;
+                }
+            }, 1000);
+
+            xhr.send(formData);
+        } catch (error) {
+            showServerError(ui, "Failed to start the upload", error.message || String(error), () => {
+                ui.root.remove();
+                delete form.dataset.nblUploadRunning;
+            });
+        }
+    }
+
+    function shouldMonitor(form) {
+        return form instanceof HTMLFormElement && hasSelectedUpload(form);
+    }
+
+    function onSubmit(event) {
+        const form = event.target;
+        if (!shouldMonitor(form)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        startUpload(form, event.submitter || null);
+    }
+
+    function onClick(event) {
+        const submitter = getSubmitterFromClick(event.target);
+        if (!submitter || !submitter.form) return;
+        const form = submitter.form;
+        if (!shouldMonitor(form)) return;
+        if (typeof form.reportValidity === "function" && !form.reportValidity()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        startUpload(form, submitter);
+    }
+
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("submit", onSubmit, true);
+    window.addEventListener("change", event => {
+        if (!(event.target instanceof HTMLInputElement) || event.target.type !== "file" || !event.target.matches("[data-nbl-upload-progress]")) return;
+        const file = event.target.files?.[0];
+        setInlineStatus(event.target, file ? `Selected file: ${file.name} (${formatBytes(file.size)}). Click Save to start the upload and display its progress.` : "No file selected.");
+    }, true);
+})();
+</script>

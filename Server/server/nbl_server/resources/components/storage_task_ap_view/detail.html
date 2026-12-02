@@ -2,24 +2,26 @@
 
 {% block detail_before %}
 
-{% set stats = obj["_stats"] %}
+{% set progress_text = obj.get("progress", "—") %}
+{% set progress_value = progress_text|replace("%", "")|float %}
+{% set status_text = obj.get("status", "") %}
 
 <div class="row mb-3">
-
     <div class="col-md-4">
         <div class="card">
             <div class="card-body">
+                <div class="text-muted">Status</div>
+                <h3>{{ status_text }}</h3>
                 <div class="text-muted">Progress</div>
-                <h3>{{stats["text"]}}</h3>
+                <h3>{{ progress_text }}</h3>
                 <div class="progress">
-                  <div class="progress-bar" style="width: 38%" role="progressbar" aria-valuenow="38" aria-valuemin="0" aria-valuemax="100" aria-label="38% Complete">
-                    <span class="visually-hidden">38% Complete</span>
-                  </div>
+                    <div class="progress-bar" style="width: {{ progress_value }}%" role="progressbar" aria-valuenow="{{ progress_value }}" aria-valuemin="0" aria-valuemax="100">
+                        <span class="visually-hidden">{{ progress_text }}</span>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
-
 </div>
 
 {% endblock %}

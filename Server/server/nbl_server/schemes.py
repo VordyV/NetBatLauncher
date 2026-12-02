@@ -69,6 +69,7 @@ class ManifestTask(BaseModel):
 	status: int
 	progress: float
 	error: str | None
+	last_activity: datetime | None = None
 
 class GameDisclaimer(BaseModel):
 	text: str
