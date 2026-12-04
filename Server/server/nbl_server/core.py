@@ -156,7 +156,7 @@ class NetBatLauncherServer:
 		return Response(status_code=404)
 
 	async def _on_task_gss(self):
-		clients = await self.game_client_service.get_all()
+		clients = await self.game_client_service.get_all(None)
 		for client in clients.clients:
 			if not client.ms_address or not client.ms_enckey: continue
 			try:

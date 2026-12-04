@@ -87,13 +87,18 @@ class GameClientService(Service):
 	async def get(self, game: GameModel, ident: str) -> GameClient:
 		return self._schema(await self.get_from_ident(game, ident))
 
-	async def get_page(self, game: GameModel, limit: int | None, offset: int = 0) -> tuple[GameMods, int]:
-		mods, total = await _fetch_page(
-			GameModModel.filter(game=game), ("-default", "name", "id"), limit, offset
-		)
+	async def get_page(self, game: GameModel | None, limit: int | None, offset: int = 0) -> tuple[GameMods, int]:
+		if game:
+			mods, total = await _fetch_page(
+				GameModModel.filter(game=game), ("-default", "name", "id"), limit, offset
+			)
+		else:
+			mods, total = await _fetch_page(
+				GameModModel.filter(), ("-default", "name", "id"), limit, offset
+			)
 		return GameMods(mods=[self._schema(mod) for mod in mods]), total
 
-	async def get_all(self, game: GameModel) -> GameMods:
+	async def get_all(self, game: GameModel | None) -> GameMods:
 		result, _ = await self.get_page(game, limit=None, offset=0)
 		return result
 
