@@ -342,6 +342,30 @@ class Storage:
 	async def on_remove(cls, ident: str) -> bool:
 		raise NotImplementedError
 
+	@classmethod
+	async def add_files_to_manifest(cls, filename: str | Path, manifest: FileManifestModel | int, tracking_id: str | None = None) -> str:
+		archive_path = Path(filename)
+		if not archive_path.is_file():
+			raise FileNotFoundError(f"File '{archive_path}' does not exist")
+
+		manifest_id = manifest.id if isinstance(manifest, FileManifestModel) else int(manifest)
+		existing_manifest = await FileManifestModel.get_or_none(id=manifest_id)
+		if existing_manifest is None:
+			raise ValueError("File manifest does not exist")
+
+		ident = cls._make_ident(tracking_id)
+		if await StorageTaskModel.filter(ident=ident).exists():
+			raise ValueError("A storage task with this identifier already exists")
+
+		work_dir = _STORAGE_DIR / ident
+		return await cls._start_directory_task(
+			ident,
+			work_dir,
+			archive_path=archive_path,
+			cleanup_path=True,
+			manifest=existing_manifest,
+		)
+
 
 class LocalStorage(Storage):
 	name = "local"
