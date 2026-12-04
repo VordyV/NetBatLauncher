@@ -16,6 +16,7 @@ from apscheduler import events
 from .game_server_scanner import GameServerScanner
 from opengsq.protocols.battlefield2 import Battlefield2
 from fastapi.responses import Response
+from .server_status import ServerStatus
 import os
 import nbl_server
 import ipaddress
@@ -43,6 +44,7 @@ class NetBatLauncherServer:
 		self.__permanent_notification_service = PermanentNotificationService(self)
 		self.__task_scheduler = AsyncIOScheduler()
 		self.__player_count: dict[str, int] = {}
+		self.__status: ServerStatus = ServerStatus.ok
 		self.__storages = {
 			"local": LocalStorage
 		}
@@ -96,6 +98,9 @@ class NetBatLauncherServer:
 
 		self.__task_scheduler.add_job(self._on_task_gss, "interval", args=(), minutes=15)
 		self.__task_scheduler.add_job(self._on_task_player_count, "interval", args=(), minutes=2)
+
+	@property
+	def status(self) -> ServerStatus: return self.__status
 
 	@property
 	def app(self) -> FastAPI: return self.__app
