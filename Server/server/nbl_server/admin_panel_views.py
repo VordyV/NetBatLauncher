@@ -211,7 +211,7 @@ class FileAPView(APView):
 	def can_edit(self, request: Request) -> bool: return False
 	def can_delete(self, request: Request) -> bool: return False
 
-class FileManifestAPView(APView):
+class FileManifestAPView(FileUploadAPView):
 
 	class FilesInline(InlineModelView):
 		model = FileModel
@@ -252,11 +252,12 @@ class FileManifestAPView(APView):
 
 	menu_label = "File Manifest"
 
-	inlines = [FilesInline]
+	#inlines = [FilesInline]
 
 	fields = [
 		StringField("ident", label="ID", read_only=True, copy_to_clipboard=True, exclude_from_edit=True),
 		DateTimeField("created_at", label="Creation time", read_only=True, exclude_from_edit=True, exclude_from_create=True),
+		ProgressFileField("file", label="Add files (ZIP)", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True, exclude_from_create=True),
 	]
 
 	def can_create(self, request: Request) -> bool:
@@ -264,6 +265,21 @@ class FileManifestAPView(APView):
 
 	async def before_delete(self, request: Request, obj: Any) -> None:
 		await self.core.storage.remove_files(obj)
+
+	async def _start_file_processing(self, request: Request, obj: Any) -> None:
+			path = getattr(request.state, "nbl_archive_path", None)
+			if path is None:
+				return
+			try:
+				ident = await self.core.storage.add_files_to_manifest(
+					path,
+					manifest=obj,
+					tracking_id=getattr(request.state, "nbl_upload_tracking_id", None),
+				)
+			except Exception as exc:
+				path.unlink(missing_ok=True)
+				raise ActionFailed(f"Could not queue files for manifest: {exc}") from exc
+			flash(request, f"Files accepted. Background processing started. Task ID: {ident}", category="info")
 
 
 class GameClientAPView(FileUploadAPView):
