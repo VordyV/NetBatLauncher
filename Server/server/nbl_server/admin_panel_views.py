@@ -1,7 +1,7 @@
 from tessellock.admin_panel_views.ap_view import APView, InlineModelView
 from starlette_admin.fields import *
 from starlette_admin import CustomView, StatWidget, RowWidget, HtmlWidget
-from .models import FileManifestModel, StorageTaskModel, FileModel, GameModModel, GameClientModel, GameMLTextModel, NewsMLTextModel
+from .models import FileManifestModel, StorageTaskModel, FileModel, GameModModel, GameClientModel, GameMLTextModel, NewsMLTextModel, GameMapModeSizeModel, GameMapModel, PermanentNotificationModel, PermanentNotificationMLTextModel
 from tessellock.models import AccountModel
 from starlette_admin.storage import LocalStorage
 from starlette.exceptions import HTTPException
@@ -13,12 +13,15 @@ from pathlib import Path
 from .language import Language
 from starlette_admin.exceptions import FormValidationError
 import os
+import re
 
 
 _MAX_ARCHIVE_SIZE = 6 * 1024 ** 3
+_MAX_PREVIEW_SIZE = 8 * 1024 * 1024
 
 _STORAGE_DIR = Path(os.getenv("STORAGE_DIR") or "storage").expanduser().resolve()
 _temp_storage = LocalStorage(base_dir=_STORAGE_DIR, name="temp")
+_preview_storage = LocalStorage(base_dir=_STORAGE_DIR, name="preview")
 
 async def _get_manifest_ident(request, obj):
 	manifest = await FileManifestModel.get_or_none(id=obj.file_manifest_id)
@@ -498,3 +501,125 @@ class NewsAPView(APView):
 
 		obj.account_id = acc.id
 		obj.account_name = acc.name
+
+
+@dataclass
+class TagsField(TextAreaField):
+
+	async def parse_form_data(self, request: Request, form_data):
+		raw = str(form_data.get(self.id) or "")
+		tags = []
+		for tag in re.split(r"[,;\n]", raw):
+			tag = tag.strip()
+			if tag and tag.casefold() not in {item.casefold() for item in tags}:
+				tags.append(tag)
+		return tags
+
+	async def parse_obj(self, request: Request, obj: Any):
+		tags = getattr(obj, self.name, None) or []
+		return ", ".join(str(tag) for tag in tags)
+
+
+class GameMapAPView(FileUploadAPView):
+
+	class ModeSizesInline(InlineModelView):
+		model = GameMapModeSizeModel
+		key = "game-map-mode-sizes"
+		fk_attr = "game_map"
+		fields = [
+			StringField("mode", label="Game mode", required=True, help_text="For example: gpm_cq"),
+			IntegerField("size", label="Size", required=True, help_text="For example: 16, 32 or 64"),
+			FileField("preview", label="Mode / size preview", storage=_preview_storage, upload_folder="maps/modes", accept="image/png,image/jpeg,image/webp", max_size=_MAX_PREVIEW_SIZE),
+		]
+		extra = 1
+		menu_label = "Modes and sizes"
+
+	upload_scope = "gamemaps"
+	permission_read = "gamemaps.read"
+	permission_create = "gamemaps.create"
+	permission_edit = "gamemaps.update"
+	permission_delete = "gamemaps.delete"
+	action_permissions: dict[str, str] = {}
+
+	menu_label = "Maps"
+
+	@staticmethod
+	async def _getter_has_file_manifest(request, obj):
+		return obj.file_manifest_id is not None
+
+	@staticmethod
+	async def _get_manifest_ident(request, obj):
+		manifest = await FileManifestModel.get_or_none(id=obj.file_manifest_id)
+		return manifest.ident if manifest else ""
+
+	fields = [
+		HasOne("game", key="game-model"),
+		StringField("ident", label="ID", required=True, copy_to_clipboard=True),
+		StringField("name", label="Name", required=True, copy_to_clipboard=True),
+		StringField("author", label="Author", required=True),
+		StringField("version", label="Version", required=True),
+		BooleanField("default", label="Default (required download)"),
+		FileField("preview", label="Map preview", storage=_preview_storage, upload_folder="maps", accept="image/png,image/jpeg,image/webp", max_size=_MAX_PREVIEW_SIZE, exclude_from_list=True),
+		TagsField("tags", label="Tags", help_text="Separate tags with commas or new lines", exclude_from_list=True),
+		DateTimeField("created_at", label="Creation time", read_only=True, exclude_from_edit=True, exclude_from_create=True),
+		DateTimeField("modified", label="Update time", read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
+		BooleanField("has_file_manifest", label="Files added", getter=_getter_has_file_manifest, read_only=True, exclude_from_create=True, exclude_from_edit=True),
+		StringField("file_manifest", label="Manifest ID", getter=_get_manifest_ident, copy_to_clipboard=True, exclude_from_create=True, exclude_from_edit=True, exclude_from_list=True),
+		ProgressFileField(
+			"file",
+			label="Map files (ZIP)",
+			storage=_temp_storage,
+			upload_folder="temp",
+			accept=".zip",
+			max_size=_MAX_ARCHIVE_SIZE,
+			extra={"nbl_upload_scope": "gamemaps"},
+			exclude_from_list=True,
+			exclude_from_detail=True
+		),
+	]
+
+	inlines = [ModeSizesInline]
+
+
+class PermanentNotificationAPView(APView):
+
+	permission_read = "permanentnotifications.read"
+	permission_create = "permanentnotifications.create"
+	permission_edit = "permanentnotifications.update"
+	permission_delete = "permanentnotifications.delete"
+	action_permissions: dict[str, str] = {}
+
+	class TranslationInline(InlineModelView):
+		model = PermanentNotificationMLTextModel
+		fk_attr = "notification"
+		fields = [
+			EnumField("lang_code", enum=Language, label="Language", required=True),
+			TextAreaField("text", label="Banner text", required=True),
+		]
+		extra = 0
+		menu_label = "Translations"
+
+	menu_label = "Permanent notifications"
+
+	@staticmethod
+	async def _getter_text(request: Request, obj: Any):
+		translation = await PermanentNotificationMLTextModel.filter(
+			notification_id=obj.id,
+			lang_code=Language.en,
+		).first()
+		if not translation:
+			translation = await PermanentNotificationMLTextModel.filter(notification_id=obj.id).first()
+		if not translation:
+			return "No translations"
+		text = translation.text.replace("\n", " ").strip()
+		return text if len(text) <= 120 else text[:117] + "..."
+
+	fields = [
+		IntegerField("id", label="ID", read_only=True, exclude_from_create=True, exclude_from_edit=True),
+		BooleanField("is_critical", label="Critical banner"),
+		StringField("text", label="Text preview", getter=_getter_text, exclude_from_create=True, exclude_from_edit=True),
+		DateTimeField("created_at", label="Creation time", read_only=True, exclude_from_create=True, exclude_from_edit=True),
+		DateTimeField("modified", label="Update time", read_only=True, exclude_from_create=True, exclude_from_edit=True),
+	]
+
+	inlines = [TranslationInline]

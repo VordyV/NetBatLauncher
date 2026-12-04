@@ -158,3 +158,58 @@ class NewsMLTextModel(MultiLangText):
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_news_mlt"
+
+class GameMapModel(Model):
+	id = fields.IntField(primary_key=True)
+	ident = fields.CharField(max_length=64, index=True)
+	game = fields.ForeignKeyField("models.GameModel", on_delete=fields.CASCADE)
+	name = fields.CharField(max_length=128)
+	author = fields.CharField(max_length=128)
+	version = fields.CharField(max_length=16)
+	default = fields.BooleanField(default=False)
+	preview = fields.JSONField(null=True)
+	tags = fields.JSONField(default=list)
+	file_manifest = fields.ForeignKeyField("models.FileManifestModel", null=True, on_delete=fields.SET_NULL)
+	created_at = fields.DatetimeField(db_default=fields.Now())
+	modified = fields.DatetimeField(auto_now=True)
+	mode_sizes: fields.ReverseRelation["GameMapModeSizeModel"]
+
+	class Meta:
+		table=f"{_PREFIX_MODEL}_game_map"
+		unique_together = (("game", "ident"),)
+
+	def __admin_repr__(self, request) -> str: return self.name
+
+class MapDescriptionMLTextModel(MultiLangText):
+	map = fields.ForeignKeyField("models.GameMapModel")
+
+	class Meta:
+		table=f"{_PREFIX_MODEL}_map_description_mlt"
+
+class GameMapModeSizeModel(Model):
+	id = fields.IntField(primary_key=True)
+	game_map = fields.ForeignKeyField("models.GameMapModel", on_delete=fields.CASCADE, related_name="mode_sizes")
+	mode = fields.CharField(max_length=32)
+	size = fields.IntField()
+	preview = fields.JSONField(null=True)
+
+	class Meta:
+		table=f"{_PREFIX_MODEL}_game_map_mode_size"
+		unique_together = (("game_map", "mode", "size"),)
+
+	def __admin_repr__(self, request) -> str: return f"{self.mode} - {self.size}"
+
+class PermanentNotificationModel(Model):
+	id = fields.IntField(primary_key=True)
+	is_critical = fields.BooleanField(default=False)
+	created_at = fields.DatetimeField(db_default=fields.Now())
+	modified = fields.DatetimeField(auto_now=True)
+
+	class Meta:
+		table=f"{_PREFIX_MODEL}_perm_notifi"
+
+class PermanentNotificationMLTextModel(MultiLangText):
+	notification = fields.ForeignKeyField("models.PermanentNotificationModel")
+
+	class Meta:
+		table=f"{_PREFIX_MODEL}_perm_notifi_mlt"

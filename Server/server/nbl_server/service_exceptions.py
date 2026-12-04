@@ -7,3 +7,4 @@ class GameModNotFoundSException(NotFoundSException): pass
 class ManifestNotFoundSException(NotFoundSException): pass
 class GameServerAddressPortDuplSException(ServiceException): pass
 class GameServerNameDuplSException(ServiceException): pass
+class GameMapNotFoundSException(NotFoundSException): pass

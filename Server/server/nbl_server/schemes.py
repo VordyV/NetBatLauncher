@@ -106,3 +106,54 @@ class FileDownloadData(BaseModel):
 	filename: str
 	path: str
 	storage: str
+
+class GameMapSizeInfo(BaseModel):
+	size: int
+	preview: NewsImageData | None = None
+
+class GameMapModeInfo(BaseModel):
+	mode: str
+	sizes: list[GameMapSizeInfo] = []
+
+class GameMapInfo(BaseModel):
+	mapid: str
+	name: str
+	author: str
+	version: str
+	files: bool
+	default: bool
+	preview: NewsImageData | None = None
+	tags: list[str] = []
+	modes: list[GameMapModeInfo] = []
+
+class GameMapsInfo(BaseModel):
+	maps: list[GameMapInfo] = []
+
+class GameMapSize(BaseModel):
+	size: int
+	preview: str | None = None
+
+class GameMapMode(BaseModel):
+	mode: str
+	sizes: list[GameMapSize] = []
+
+class GameMap(BaseModel):
+	mapid: str
+	name: str
+	author: str
+	version: str
+	files: bool
+	default: bool
+	preview: str | None = None
+	tags: list[str] = []
+	modes: list[GameMapMode] = []
+
+class GameMaps(BaseModel):
+	maps: list[GameMap] = []
+
+class PermanentNotificationResponse(BaseModel):
+	id: int
+	text: str
+	is_critical: bool
+	created_at: datetime
+	modified: datetime

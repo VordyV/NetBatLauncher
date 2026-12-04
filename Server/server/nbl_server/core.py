@@ -7,7 +7,7 @@ from tortoise import Tortoise
 from .views import router
 from .services import *
 from .models import *
-from .admin_panel_views import GameAPView, FileManifestAPView, StorageTaskAPView, FileAPView, GameModAPView, GameClientAPView, GameServerAPView, NewsAPView
+from .admin_panel_views import GameAPView, FileManifestAPView, StorageTaskAPView, FileAPView, GameModAPView, GameClientAPView, GameServerAPView, NewsAPView, GameMapAPView, PermanentNotificationAPView
 from .storage import LocalStorage, Storage
 from jinja2 import FileSystemLoader
 from pathlib import Path
@@ -18,6 +18,7 @@ from opengsq.protocols.battlefield2 import Battlefield2
 from fastapi.responses import Response
 import os
 import nbl_server
+import ipaddress
 
 class NetBatLauncherServer:
 
@@ -38,6 +39,8 @@ class NetBatLauncherServer:
 		self.__game_disclaimer_service = GameDisclaimerService(self)
 		self.__news_service = NewsService(self)
 		self.__file_service = FileService(self)
+		self.__game_map_service = GameMapService(self)
+		self.__permanent_notification_service = PermanentNotificationService(self)
 		self.__task_scheduler = AsyncIOScheduler()
 		self.__player_count: dict[str, int] = {}
 		self.__storages = {
@@ -82,6 +85,14 @@ class NetBatLauncherServer:
 		self.__tsl.protection.register_permission("news.create", "Create News", "Allows publishing news")
 		self.__tsl.protection.register_permission("news.update", "Update News", "Allows editing news")
 		self.__tsl.protection.register_permission("news.delete", "Delete News", "Allows deleting news")
+		self.__tsl.protection.register_permission("permanentnotifications.read", "Read Permanent Notifications", "Allows viewing permanent banner notifications")
+		self.__tsl.protection.register_permission("permanentnotifications.create", "Create Permanent Notifications", "Allows creating permanent banner notifications")
+		self.__tsl.protection.register_permission("permanentnotifications.update", "Update Permanent Notifications", "Allows editing permanent banner notifications")
+		self.__tsl.protection.register_permission("permanentnotifications.delete", "Delete Permanent Notifications", "Allows deleting permanent banner notifications")
+		self.__tsl.protection.register_permission("gamemaps.read", "Read Game Maps", "Allows viewing game maps")
+		self.__tsl.protection.register_permission("gamemaps.create", "Create Game Maps", "Allows creating game maps")
+		self.__tsl.protection.register_permission("gamemaps.update", "Update Game Maps", "Allows editing game maps")
+		self.__tsl.protection.register_permission("gamemaps.delete", "Delete Game Maps", "Allows deleting game maps")
 
 		self.__task_scheduler.add_job(self._on_task_gss, "interval", args=(), minutes=15)
 		self.__task_scheduler.add_job(self._on_task_player_count, "interval", args=(), minutes=2)
@@ -128,6 +139,19 @@ class NetBatLauncherServer:
 	@property
 	def player_count(self) -> dict[str, int]: return self.__player_count
 
+	@property
+	def game_map_service(self) -> GameMapService: return self.__game_map_service
+
+	@property
+	def permanent_notification_service(self) -> PermanentNotificationService: return self.__permanent_notification_service
+
+	def _is_allowed_game_server_ip(self, value: str) -> bool:
+		try:
+			address = ipaddress.ip_address(value)
+			return (address.version == 4 and address.is_global and not address.is_multicast and not address.is_unspecified)
+		except ValueError:
+			return False
+
 	async def _on_handler_exc_404(self, request, exc):
 		return Response(status_code=404)
 
@@ -139,8 +163,18 @@ class NetBatLauncherServer:
 				data = await GameServerScanner.get_server_list(host=client.ms_address, port=28910, key=client.ms_enckey, timeout=5.0)
 				if not data: continue
 				for serv in data["servers"]:
+
+					ip = serv.get("ip")
+					port = serv.get("port")
+
+					if not ip or not self._is_allowed_game_server_ip(ip):
+						continue
+
+					if not isinstance(port, int) or not 1 <= port <= 65535:
+						continue
+
 					try:
-						await self.game_server_service.add(client_id=client.ident, address=serv["ip"], query_port=serv["port"], name=serv.get("data", {}).get("hostname", ""))
+						await self.game_server_service.add(client_id=client.ident, address=ip, query_port=port, name=serv.get("data", {}).get("hostname", ""))
 					except GameServerAddressPortDuplSException:
 						continue
 					except Exception as e:
@@ -178,9 +212,11 @@ class NetBatLauncherServer:
 		await Tortoise.generate_schemas(safe=True)
 
 		self.__tsl.admin_panel.add_view(NewsAPView(self, NewsModel, icon="fa-solid fa-newspaper"))
+		self.__tsl.admin_panel.add_view(PermanentNotificationAPView(self, PermanentNotificationModel, icon="fa-solid fa-bell"))
 		self.__tsl.admin_panel.add_view(GameAPView(self, GameModel, icon="fa-solid fa-dice-d6"))
 		self.__tsl.admin_panel.add_view(GameClientAPView(self, GameClientModel, icon="fa-solid fa-chess-rook"))
 		self.__tsl.admin_panel.add_view(GameModAPView(self, GameModModel, icon="fa-solid fa-chess-board"))
+		self.__tsl.admin_panel.add_view(GameMapAPView(self, GameMapModel, icon="fa-solid fa-map"))
 		self.__tsl.admin_panel.add_view(GameServerAPView(self, GameServerModel, icon="fa-solid fa-server"))
 		self.__tsl.admin_panel.add_view(FileAPView(self, FileModel, icon="fa-solid fa-file"))
 		self.__tsl.admin_panel.add_view(StorageTaskAPView(self, StorageTaskModel, icon="fa-solid fa-list-ul"))
