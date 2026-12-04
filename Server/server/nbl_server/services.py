@@ -126,6 +126,17 @@ class GameServerService(Service):
 	def _schema(self, server: GameServerModel, client: GameClientModel) -> GameServerData:
 		return GameServerData(address=server.address, query_port=server.query_port, name=server.name, clientid=client.ident)
 
+	async def get_page(self, target: GameModel | GameClientModel, limit: int | None, offset: int = 0) -> tuple[GameServers, int]:
+		query = GameServerModel.filter(client__game=target) if isinstance(target, GameModel) else GameServerModel.filter(client=target)
+		total = await query.count()
+		query = query.select_related("client").order_by("name", "address", "query_port", "id")
+		if offset:
+			query = query.offset(offset)
+		if limit is not None:
+			query = query.limit(limit)
+		servers = await query.all()
+		return GameServers(servers=[self._schema(server, server.client) for server in servers]), total
+
 	async def get_all(self, target: GameModel | GameClientModel) -> GameServers:
 		clients = await GameClientModel.filter(game=target).all() if isinstance(target, GameModel) else [target]
 		servers = []

@@ -151,7 +151,7 @@ async def storage_download(ctx: CtxField, file_id: str):
 
 @router.get("/games/servers", description="Get the list of game servers for the game or game client")
 async def games_servers(ctx: CtxField, game_client: GameClientOptField, limit: PageLimitField = 50, offset: PageOffsetField = 0) -> GameServers:
-	result, total = await ctx.core.game_server_service.get_page(limit, offset)
+	result, total = await ctx.core.game_server_service.get_page(game_client, limit, offset)
 	return result
 
 
