@@ -17,6 +17,7 @@ from .game_server_scanner import GameServerScanner
 from opengsq.protocols.battlefield2 import Battlefield2
 from fastapi.responses import Response
 from .server_status import ServerStatus
+from .resumable_uploads import ResumableUploadManager, register_resumable_upload_routes
 import os
 import nbl_server
 import ipaddress
@@ -42,6 +43,7 @@ class NetBatLauncherServer:
 		self.__file_service = FileService(self)
 		self.__game_map_service = GameMapService(self)
 		self.__permanent_notification_service = PermanentNotificationService(self)
+		self.__resumable_uploads = ResumableUploadManager(Path(os.getenv("STORAGE_DIR")).expanduser().resolve())
 		self.__task_scheduler = AsyncIOScheduler()
 		self.__player_count: dict[str, int] = {}
 		self.__status: ServerStatus = ServerStatus.ok
@@ -229,6 +231,8 @@ class NetBatLauncherServer:
 		await self.__tsl.start()
 		self.__task_scheduler.start()
 		self.__tsl.admin_panel.app.state.core = self
+		register_resumable_upload_routes(self.__tsl.admin_panel.app, self.__resumable_uploads)
+		await self.__resumable_uploads.cleanup_expired()
 		yield
 		await self.__tsl.stop()
 		self.__task_scheduler.shutdown()

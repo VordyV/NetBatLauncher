@@ -105,22 +105,53 @@ class Storage:
 		await task_model.save()
 
 	@classmethod
-	async def _store_directory(cls, path: str | Path, manifest: FileManifestModel, task_info: StorageTask) -> None:
+	async def _store_directory(
+		cls,
+		path: str | Path,
+		manifest: FileManifestModel,
+		task_info: StorageTask,
+		added_files: list[FileModel] | None = None,
+	) -> None:
 		files = sorted(file for file in Path(path).rglob("*") if file.is_file())
 		if not files:
 			raise ValueError("No files were found in the extracted archive")
+
+		local_paths = [file.relative_to(path).as_posix() for file in files]
+		if len(local_paths) != len(set(local_paths)):
+			raise ValueError("ZIP archive contains duplicate file paths")
+		existing_paths = {
+			value for value in await FileModel.filter(manifest=manifest).values_list("local_path", flat=True)
+			if value
+		}
+		duplicates = existing_paths.intersection(local_paths)
+		if duplicates:
+			duplicate = sorted(duplicates)[0]
+			raise ValueError(f"File path already exists in this manifest: {duplicate}")
+
 		total_size = sum(file.stat().st_size for file in files)
 		stored_size = 0
-		for file_path in files:
+		for file_path, local_path in zip(files, local_paths):
 			file_size = file_path.stat().st_size
 			file_base = stored_size
 			def on_progress(copied: int) -> None:
 				task_info.progress = min(1.0, (file_base + copied) / total_size) if total_size else 1.0
 				task_info.touch()
-			await cls.add_from_path(file_path, file_path.name, file_path.relative_to(path).as_posix(), manifest, on_progress)
+			stored_file = await cls.add_from_path(
+				file_path, file_path.name, local_path, manifest, on_progress
+			)
+			if added_files is not None:
+				added_files.append(stored_file)
 			stored_size += file_size
 			task_info.progress = min(1.0, stored_size / total_size) if total_size else 1.0
 			task_info.touch()
+
+	@classmethod
+	async def _rollback_added_files(cls, files: list[FileModel]) -> None:
+		for file in reversed(files):
+			try:
+				await cls.on_remove(file.ident)
+			finally:
+				await file.delete()
 
 	@classmethod
 	async def _cleanup_manifest(cls, manifest: FileManifestModel) -> None:
@@ -140,18 +171,36 @@ class Storage:
 			cls._tasks.pop(ident, None)
 
 	@classmethod
-	async def _start_directory_task(cls, ident: str, path: str | Path, archive_path: str | Path | None = None, target: Model | None = None, cleanup_path: bool = False) -> str:
-		manifest = await FileManifestModel.create(ident=ident)
+	async def _start_directory_task(
+		cls,
+		ident: str,
+		path: str | Path,
+		archive_path: str | Path | None = None,
+		target: Model | None = None,
+		cleanup_path: bool = False,
+		manifest: FileManifestModel | None = None,
+	) -> str:
+		created_manifest = manifest is None
+		if manifest is None:
+			manifest = await FileManifestModel.create(ident=ident)
+		else:
+			manifest = await FileManifestModel.get_or_none(id=manifest.id)
+			if manifest is None:
+				raise ValueError("File manifest does not exist")
+
 		try:
 			task_model = await StorageTaskModel.create(ident=ident, status=StorageTaskStatus.Pending)
 		except Exception:
-			await manifest.delete()
+			if created_manifest:
+				await manifest.delete()
 			raise
 		task_info = StorageTask(ident)
 		task_info.target = target
+		task_info.manifest = manifest
 		cls._tasks[ident] = task_info
 
 		async def worker() -> None:
+			added_files: list[FileModel] = []
 			try:
 				if archive_path is not None:
 					await cls._set_status(task_info, task_model, StorageTaskStatus.Extraction)
@@ -162,7 +211,7 @@ class Storage:
 				await cls._set_status(task_info, task_model, StorageTaskStatus.UploadStorage)
 				task_info.progress = 0.0
 				task_info.touch()
-				await cls._store_directory(path, manifest, task_info)
+				await cls._store_directory(path, manifest, task_info, added_files)
 				task_info.manifest = manifest
 				async with task_info.target_lock:
 					if task_info.target is not None:
@@ -174,13 +223,17 @@ class Storage:
 				task_info.error = "Task was cancelled"
 				task_model.error = task_info.error
 				await cls._set_status(task_info, task_model, StorageTaskStatus.Cancelled)
-				await cls._cleanup_manifest(manifest)
+				await cls._rollback_added_files(added_files)
+				if created_manifest:
+					await manifest.delete()
 			except Exception as exc:
 				task_info.error = str(exc)
 				task_model.error = task_info.error[:255]
 				task_model.traceback = traceback.format_exc()
 				await cls._set_status(task_info, task_model, StorageTaskStatus.Error)
-				await cls._cleanup_manifest(manifest)
+				await cls._rollback_added_files(added_files)
+				if created_manifest:
+					await manifest.delete()
 			finally:
 				if archive_path is not None:
 					try:

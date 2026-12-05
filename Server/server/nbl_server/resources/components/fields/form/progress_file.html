@@ -3,18 +3,16 @@
     <input type="file"
            class="form-control {% if error %}{{ cls(field.error_class) }}{% endif %}"
            id="{{ field.id }}"
-           name="{{ field.id }}"
-           data-nbl-upload-progress="true"
+           data-nbl-resumable-upload="true"
+           data-nbl-upload-scope="{{ field.extra.nbl_upload_scope }}"
+           data-nbl-upload-action="{{ 'edit' if request.state.action == 'EDIT' else 'create' }}"
+           data-nbl-upload-max-size="{{ field.max_size or 0 }}"
            {% if error %}aria-invalid="true"{% endif %}
            {% if describedby %}aria-describedby="{{ describedby }}"{% endif %}
            {{ field.input_params() | safe }} />
     {% if field.help_text %}<small class="form-hint" id="{{ field.id }}-help">{{ field.help_text }}</small>{% endif %}
 </div>
-<div class="mt-2 small text-muted" id="{{ field.id }}-nbl-upload-status" aria-live="polite">The loading indicator is not initialized. Refresh the page if the message does not change.</div>
+<div class="mt-2 small text-muted" id="{{ field.id }}-nbl-upload-status" aria-live="polite">
+    Select a ZIP archive. It will be sent in resumable 8 MiB chunks when you save the form.
+</div>
 {% include "fields/form/_error.html" %}
-{% if request.state.action=="EDIT" and field._isvalid_value(data) %}
-    <div class="mt-2 border p-2">
-        {% include "fields/detail/file.html" %}
-        {% include "fields/form/_delete.html" %}
-    </div>
-{% endif %}
