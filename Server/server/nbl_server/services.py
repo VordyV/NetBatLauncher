@@ -41,14 +41,15 @@ class GameService(Service):
 		if not game: raise GameNotFoundSException(f"Game '{ident}' not found")
 		return game
 
-	def _schema(self, game: GameModel, default_mod: GameModModel | None = None, reference_client: GameClientModel | None = None) -> Game:
-		return Game(ident=game.ident, name=game.name, short_name=game.short_name, files=game.file_manifest_id is not None, default_mod_id=default_mod.ident if default_mod else None, reference_client_id=reference_client.ident if reference_client else None)
+	def _schema(self, game: GameModel, default_mod: GameModModel | None = None, reference_client: GameClientModel | None = None, default_maps: list[GameMapInfo] | None = None) -> Game:
+		return Game(ident=game.ident, name=game.name, short_name=game.short_name, files=game.file_manifest_id is not None, default_mod_id=default_mod.ident if default_mod else None, reference_client_id=reference_client.ident if reference_client else None, default_maps=[map.mapid for map in default_maps] if default_maps else None)
 
 	async def get(self, ident: str) -> Game:
 		game = await self.get_from_ident(ident)
 		default_mod = await GameModModel.get_or_none(game=game, default=True)
 		reference_client = await GameClientModel.get_or_none(game=game, reference=True)
-		return self._schema(game, default_mod, reference_client)
+		default_maps = await self.core.game_map_service.get_default_by_game_ids([game.id])
+		return self._schema(game, default_mod, reference_client, default_maps.get(game.id, []))
 
 	async def get_all(self) -> Games:
 		games = await GameModel.all()
@@ -65,13 +66,10 @@ class GameService(Service):
 		game_ids = [game.id for game in games]
 		default_mods = await GameModModel.filter(game_id__in=game_ids, default=True).all()
 		reference_clients = await GameClientModel.filter(game_id__in=game_ids, reference=True).all()
+		default_maps = await self.core.game_map_service.get_default_by_game_ids(game_ids)
 		mods_by_game = {mod.game_id: mod for mod in default_mods}
 		clients_by_game = {client.game_id: client for client in reference_clients}
-		return Games(games=[self._schema(game, mods_by_game.get(game.id), clients_by_game.get(game.id)) for game in games]), total
-
-	async def get_all(self) -> Games:
-		result, _ = await self.get_page(limit=None, offset=0)
-		return result
+		return Games(games=[self._schema(game, mods_by_game.get(game.id), clients_by_game.get(game.id), default_maps.get(game.id)) for game in games]), total
 
 
 class GameClientService(Service):
@@ -312,6 +310,26 @@ class GameMapService(Service):
 
 	async def get_all(self, game: GameModel, default_only: bool = False) -> GameMapsInfo:
 		result, _ = await self.get_page(game, default_only, limit=None, offset=0)
+		return result
+
+	async def get_default_by_game_ids(self, game_ids: list[int]) -> dict[int, list[GameMapInfo]]:
+		if not game_ids:
+			return {}
+
+		maps = await GameMapModel.filter(game_id__in=game_ids, default=True).order_by("game_id", "name", "id").all()
+		if not maps:
+			return {}
+
+		map_ids = [item.id for item in maps]
+		mode_sizes = await GameMapModeSizeModel.filter(game_map_id__in=map_ids).order_by("mode", "size", "id").all()
+
+		sizes_by_map: dict[int, list[GameMapModeSizeModel]] = {}
+		for item in mode_sizes:
+			sizes_by_map.setdefault(item.game_map_id, []).append(item)
+
+		result: dict[int, list[GameMapInfo]] = {}
+		for item in maps:
+			result.setdefault(item.game_id, []).append(self._schema(item, sizes_by_map.get(item.id, [])))
 		return result
 
 class PermanentNotificationService(Service):

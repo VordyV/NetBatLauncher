@@ -43,6 +43,7 @@ class Game(BaseModel):
 	files: bool
 	default_mod_id: str | None
 	reference_client_id: str | None
+	default_maps: list[str] | None
 
 class Games(BaseModel):
 	games: list[Game] = []

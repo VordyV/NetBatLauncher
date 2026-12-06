@@ -14,6 +14,7 @@ from .language import Language
 from starlette_admin.exceptions import FormValidationError
 import os
 import re
+from uuid import uuid4, UUID
 
 
 _MAX_ARCHIVE_SIZE = 6 * 1024 ** 3
@@ -30,18 +31,27 @@ async def _get_manifest_ident(request, obj):
 async def _getter_sts_status(request: Request, obj):
 	return obj.status.name
 
+
 @dataclass
 class ProgressFileField(FileField):
 	form_template: str = "fields/form/progress_file.html"
 
+	async def parse_form_data(self, request: Request, form_data):
+		return None
+
+	async def validate(self, request: Request, value: Any, form_values: dict[str, Any]) -> None:
+		return None
+
 
 class FileUploadAPView(APView):
 
+	upload_scope: str
+
 	async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
-		self._prepare_file_processing(request, data)
+		await self._prepare_file_processing(request, action="create")
 
 	async def before_edit(self, request: Request, data: dict[str, Any], obj: Any) -> None:
-		self._prepare_file_processing(request, data)
+		await self._prepare_file_processing(request, action="edit")
 
 	async def after_create(self, request: Request, obj: Any) -> None:
 		await self._start_file_processing(request, obj)
@@ -49,49 +59,51 @@ class FileUploadAPView(APView):
 	async def after_edit(self, request: Request, obj: Any) -> None:
 		await self._start_file_processing(request, obj)
 
-	@staticmethod
-	def _file_info_value(info: Any, key: str) -> Any:
-		return info.get(key) if isinstance(info, dict) else getattr(info, key, None)
-
-	def _prepare_file_processing(self, request: Request, data: dict[str, Any]) -> None:
-		info = data.get("file")
-		if isinstance(info, tuple):
-			info = info[0] if info else None
-		if isinstance(info, list):
-			if not info: return
-			if len(info) != 1: raise ActionFailed("Only one archive can be uploaded at a time")
-			info = info[0]
-		if not info:
+	async def _prepare_file_processing(self, request: Request, *, action: str) -> None:
+		form = await request.form()
+		upload_id = str(form.get("__nbl_upload_id") or "").strip()
+		if not upload_id:
 			return
-		storage = self._file_info_value(info, "storage")
-		if storage and storage != _temp_storage.name:
-			raise ActionFailed(f"Uploaded archive was saved to unexpected storage '{storage}'")
-		key = self._file_info_value(info, "key")
-		if not key:
-			filename = self._file_info_value(info, "filename")
-			if not filename: raise ActionFailed("Uploaded archive metadata does not contain a storage key")
-			key = "temp/" + Path(str(filename).replace("\\", "/")).name
-		key_path = Path(str(key).replace("\\", "/"))
-		root = Path(_temp_storage.base_dir).expanduser().resolve()
-		temp_root = (root / "temp").resolve()
-		if key_path.is_absolute() or ".." in key_path.parts: raise ActionFailed("Uploaded archive path is invalid")
-		path = (root / key_path).resolve()
-		if not path.is_relative_to(temp_root): raise ActionFailed("Uploaded archive path is invalid")
-		if not path.is_file(): raise ActionFailed("Uploaded archive was not found in temporary storage")
+		if not re.fullmatch(r"[a-f0-9]{32}", upload_id):
+			raise ActionFailed("Upload identifier is invalid")
+		manager = getattr(request.app.state, "nbl_upload_manager", None)
+		if manager is None:
+			raise ActionFailed("Resumable upload service is not initialized")
+		try:
+			path = await manager.get_completed_path(
+				upload_id,
+				request.state.admin_user,
+				scope=self.upload_scope,
+				action=action,
+			)
+		except HTTPException as exc:
+			raise ActionFailed(str(exc.detail)) from exc
 		request.state.nbl_archive_path = path
-		request.state.nbl_upload_tracking_id = request.headers.get("x-nbl-upload-id")
+		request.state.nbl_resumable_upload_id = upload_id
+		tracking_id = request.headers.get("x-nbl-upload-id", "")
+		try:
+			tracking_id = UUID(hex=tracking_id).hex
+		except (ValueError, TypeError, AttributeError):
+			tracking_id = uuid4().hex
+		request.state.nbl_upload_tracking_id = tracking_id
 
 	async def _start_file_processing(self, request: Request, obj: Any) -> None:
 		path = getattr(request.state, "nbl_archive_path", None)
 		if path is None:
 			return
+		manager = getattr(request.app.state, "nbl_upload_manager", None)
+		upload_id = getattr(request.state, "nbl_resumable_upload_id", None)
 		try:
 			ident = await self.core.storage.add_files(
 				path, target=obj, tracking_id=getattr(request.state, "nbl_upload_tracking_id", None)
 			)
 		except Exception as exc:
 			path.unlink(missing_ok=True)
+			if manager is not None and upload_id:
+				await manager.forget(upload_id, delete_final=True)
 			raise ActionFailed(f"Could not queue archive processing: {exc}") from exc
+		if manager is not None and upload_id:
+			await manager.forget(upload_id, delete_final=False)
 		flash(request, f"Archive accepted. Background processing started. Task ID: {ident}", category="info")
 
 class GameAPView(FileUploadAPView):
@@ -111,6 +123,7 @@ class GameAPView(FileUploadAPView):
 		menu_label = "Disclaimers"
 
 	menu_label = "Games"
+	upload_scope = "games"
 
 	fields = [
 		StringField("ident", label="ID", required=True),
@@ -120,7 +133,7 @@ class GameAPView(FileUploadAPView):
 		DateTimeField("modified", label="Update time", read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
 		BooleanField("has_file_manifest", label="Files added", getter=lambda request, obj: obj.file_manifest_id is not None, read_only=True, exclude_from_create=True, exclude_from_edit=True),
 		StringField("file_manifest", label="Manifest ID", getter=_get_manifest_ident, copy_to_clipboard=True, exclude_from_create=True, exclude_from_edit=True, exclude_from_list=True),
-		ProgressFileField("file", label="Game files", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True),
+		ProgressFileField("file", label="Game files", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, extra={"nbl_upload_scope": "games"}, exclude_from_list=True, exclude_from_detail=True),
 	]
 
 	inlines = [GameDisclaimerTextInline]
@@ -211,7 +224,7 @@ class FileAPView(APView):
 	def can_edit(self, request: Request) -> bool: return False
 	def can_delete(self, request: Request) -> bool: return False
 
-class FileManifestAPView(FileUploadAPView):
+class FileManifestAPView(APView):
 
 	class FilesInline(InlineModelView):
 		model = FileModel
@@ -252,12 +265,11 @@ class FileManifestAPView(FileUploadAPView):
 
 	menu_label = "File Manifest"
 
-	#inlines = [FilesInline]
+	inlines = [FilesInline]
 
 	fields = [
 		StringField("ident", label="ID", read_only=True, copy_to_clipboard=True, exclude_from_edit=True),
 		DateTimeField("created_at", label="Creation time", read_only=True, exclude_from_edit=True, exclude_from_create=True),
-		ProgressFileField("file", label="Add files (ZIP)", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True, exclude_from_create=True),
 	]
 
 	def can_create(self, request: Request) -> bool:
@@ -265,21 +277,6 @@ class FileManifestAPView(FileUploadAPView):
 
 	async def before_delete(self, request: Request, obj: Any) -> None:
 		await self.core.storage.remove_files(obj)
-
-	async def _start_file_processing(self, request: Request, obj: Any) -> None:
-			path = getattr(request.state, "nbl_archive_path", None)
-			if path is None:
-				return
-			try:
-				ident = await self.core.storage.add_files_to_manifest(
-					path,
-					manifest=obj,
-					tracking_id=getattr(request.state, "nbl_upload_tracking_id", None),
-				)
-			except Exception as exc:
-				path.unlink(missing_ok=True)
-				raise ActionFailed(f"Could not queue files for manifest: {exc}") from exc
-			flash(request, f"Files accepted. Background processing started. Task ID: {ident}", category="info")
 
 
 class GameClientAPView(FileUploadAPView):
@@ -291,6 +288,7 @@ class GameClientAPView(FileUploadAPView):
 	action_permissions: dict[str, str] = {"setreference": "gameclients.setreference"}
 
 	menu_label = "Clients"
+	upload_scope = "gameclients"
 
 	@staticmethod
 	async def _getter_has_file_manifest(request, obj):
@@ -317,7 +315,7 @@ class GameClientAPView(FileUploadAPView):
 		DateTimeField("modified", label="Update time", read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
 		BooleanField("has_file_manifest", label="Files added", getter=_getter_has_file_manifest, read_only=True, exclude_from_create=True, exclude_from_edit=True),
 		StringField("file_manifest", label="Manifest ID", getter=_get_manifest_ident, copy_to_clipboard=True, exclude_from_create=True, exclude_from_edit=True, exclude_from_list=True),
-		ProgressFileField("file", label="Game files", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True),
+		ProgressFileField("file", label="Game files", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, extra={"nbl_upload_scope": "gameclients"}, exclude_from_list=True, exclude_from_detail=True),
 		StringField("master_server_address", label="Master server address", exclude_from_list=True),
 		StringField("master_server_enctypex_key", label="Master server key", exclude_from_list=True),
 		IntegerField("player_count", label="Players", getter=_getter_player_count, exclude_from_edit=True, exclude_from_create=True)
@@ -375,6 +373,7 @@ class GameModAPView(FileUploadAPView):
 	action_permissions: dict[str, str] = {"set_default": "gamemods.setdefault"}
 
 	menu_label = "Mods"
+	upload_scope = "gamemods"
 
 	@staticmethod
 	async def _getter_has_file_manifest(request, obj):
@@ -396,7 +395,7 @@ class GameModAPView(FileUploadAPView):
 		DateTimeField("modified", label="Update time", read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
 		BooleanField("has_file_manifest", label="Files added", getter=_getter_has_file_manifest, read_only=True, exclude_from_create=True, exclude_from_edit=True),
 		StringField("file_manifest", label="Manifest ID", getter=_get_manifest_ident, copy_to_clipboard=True, exclude_from_create=True, exclude_from_edit=True, exclude_from_list=True),
-		ProgressFileField("file", label="Game files", storage=_temp_storage, upload_folder="temp", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, exclude_from_list=True, exclude_from_detail=True),
+		ProgressFileField("file", label="Game files", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, extra={"nbl_upload_scope": "gamemods"}, exclude_from_list=True, exclude_from_detail=True),
 	]
 
 	'''async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
@@ -581,17 +580,7 @@ class GameMapAPView(FileUploadAPView):
 		DateTimeField("modified", label="Update time", read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
 		BooleanField("has_file_manifest", label="Files added", getter=_getter_has_file_manifest, read_only=True, exclude_from_create=True, exclude_from_edit=True),
 		StringField("file_manifest", label="Manifest ID", getter=_get_manifest_ident, copy_to_clipboard=True, exclude_from_create=True, exclude_from_edit=True, exclude_from_list=True),
-		ProgressFileField(
-			"file",
-			label="Map files (ZIP)",
-			storage=_temp_storage,
-			upload_folder="temp",
-			accept=".zip",
-			max_size=_MAX_ARCHIVE_SIZE,
-			extra={"nbl_upload_scope": "gamemaps"},
-			exclude_from_list=True,
-			exclude_from_detail=True
-		),
+		ProgressFileField("file", label="Map files", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, extra={"nbl_upload_scope": "gamemaps"}, exclude_from_list=True, exclude_from_detail=True),
 	]
 
 	inlines = [ModeSizesInline]

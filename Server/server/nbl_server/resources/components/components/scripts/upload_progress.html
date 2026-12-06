@@ -1,0 +1,515 @@
+<script>
+(() => {
+    if (window.__nblResumableUploadInstalled) return;
+    window.__nblResumableUploadInstalled = true;
+
+    const API_BASE = `${window.location.origin}/admin/_nbl_uploads`;
+    const CHUNK_SIZE = 8 * 1024 * 1024;
+    const MAX_RETRIES = 8;
+    const labels = {
+        0: "Task created",
+        1: "Loading source data",
+        2: "Archive verification",
+        3: "Extracting ZIP archive",
+        4: "Writing files to storage",
+        5: "Processing completed",
+        6: "Processing cancelled",
+        7: "Processing error"
+    };
+
+    const fields = () => Array.from(document.querySelectorAll('input[type="file"][data-nbl-resumable-upload]'));
+    const statusFor = input => document.getElementById(`${input.id}-nbl-upload-status`);
+    const formatBytes = value => {
+        if (!Number.isFinite(value) || value < 0) return "";
+        const units = ["B", "KB", "MB", "GB", "TB"];
+        let size = value, index = 0;
+        while (size >= 1024 && index < units.length - 1) { size /= 1024; index++; }
+        return `${size.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
+    };
+    const sleep = ms => new Promise(resolve => window.setTimeout(resolve, ms));
+
+    function setInlineStatus(input, message, isError = false) {
+        const status = statusFor(input);
+        if (!status) return;
+        status.textContent = message;
+        status.classList.toggle("text-danger", isError);
+        status.classList.toggle("text-success", !isError);
+    }
+
+    function makeTrackingId() {
+        if (crypto.randomUUID) return crypto.randomUUID().replaceAll("-", "");
+        return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, "0")).join("");
+    }
+
+    function csrfToken(form) {
+        const hidden = form.querySelector('input[name="csrftoken"]')?.value;
+        if (hidden) return hidden;
+        const match = document.cookie.match(/(?:^|;\s*)starlette_admin_csrftoken=([^;]+)/);
+        return match ? decodeURIComponent(match[1]) : "";
+    }
+
+    function resumeKey(input, file) {
+        return `nbl-upload-v1:${input.dataset.nblUploadScope}:${input.dataset.nblUploadAction}:${file.name}:${file.size}:${file.lastModified}`;
+    }
+
+    function createOverlay() {
+        const root = document.createElement("div");
+        root.id = "nbl-upload-progress-overlay";
+        root.style.cssText = "position:fixed;inset:0;z-index:20000;background:rgba(0,0,0,.68);display:flex;align-items:center;justify-content:center;padding:20px";
+        root.innerHTML = `
+            <div class="card" style="width:min(600px,100%);box-shadow:0 12px 40px rgba(0,0,0,.35)">
+                <div class="card-body p-4">
+                    <div class="d-flex align-items-center gap-2 mb-3">
+                        <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true" data-spinner></span>
+                        <h3 class="card-title mb-0" data-title>Resumable archive upload</h3>
+                    </div>
+                    <p class="text-muted mb-3" data-message>Preparing upload…</p>
+                    <div class="progress mb-2" style="height:14px">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="width:0%" data-bar></div>
+                    </div>
+                    <div class="d-flex justify-content-between small text-muted mb-3">
+                        <span data-stage>File transfer</span><span data-percent>0%</span>
+                    </div>
+                    <div class="alert alert-warning d-none mb-3" data-warning></div>
+                    <div class="small text-muted text-break" data-task></div>
+                    <div class="mt-3 d-none" data-actions></div>
+                </div>
+            </div>`;
+        document.body.appendChild(root);
+        return {
+            root,
+            title: root.querySelector("[data-title]"),
+            message: root.querySelector("[data-message]"),
+            stage: root.querySelector("[data-stage]"),
+            percent: root.querySelector("[data-percent]"),
+            bar: root.querySelector("[data-bar]"),
+            warning: root.querySelector("[data-warning]"),
+            task: root.querySelector("[data-task]"),
+            spinner: root.querySelector("[data-spinner]"),
+            actions: root.querySelector("[data-actions]")
+        };
+    }
+
+    function setProgress(ui, value, indeterminate = false) {
+        if (indeterminate) {
+            ui.bar.style.width = "35%";
+            ui.bar.classList.add("progress-bar-indeterminate");
+            ui.percent.textContent = "…";
+            ui.bar.removeAttribute("aria-valuenow");
+            return;
+        }
+        const percent = Math.max(0, Math.min(100, value));
+        ui.bar.classList.remove("progress-bar-indeterminate");
+        ui.bar.style.width = `${percent}%`;
+        ui.bar.setAttribute("aria-valuenow", String(percent));
+        ui.percent.textContent = `${percent.toFixed(1)}%`;
+    }
+
+    function addAction(ui, text, callback) {
+        ui.actions.replaceChildren();
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn btn-primary";
+        button.textContent = text;
+        button.addEventListener("click", callback);
+        ui.actions.appendChild(button);
+        ui.actions.classList.remove("d-none");
+    }
+
+    function showError(ui, title, message, actionText, action) {
+        ui.title.textContent = title;
+        ui.message.textContent = message;
+        ui.spinner.classList.add("d-none");
+        ui.warning.classList.remove("d-none");
+        ui.warning.textContent = message;
+        addAction(ui, actionText, action);
+    }
+
+    async function readJson(response) {
+        const text = await response.text();
+        let data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch (_) { data = {detail: text || `HTTP ${response.status}`}; }
+        if (!response.ok) {
+            const error = new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+            error.status = response.status;
+            error.data = data;
+            throw error;
+        }
+        return data;
+    }
+
+    async function apiJson(url, method, body, token) {
+        const headers = {};
+        if (token) headers["X-CSRFToken"] = token;
+        if (body !== undefined) headers["Content-Type"] = "application/json";
+        const response = await fetch(url, {
+            method,
+            headers,
+            body: body === undefined ? undefined : JSON.stringify(body),
+            credentials: "same-origin",
+            cache: "no-store"
+        });
+        return await readJson(response);
+    }
+
+    function sendChunk(url, blob, offset, token, onProgress) {
+        return new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open("PATCH", url, true);
+            xhr.timeout = 10 * 60 * 1000;
+            xhr.setRequestHeader("Content-Type", "application/octet-stream");
+            xhr.setRequestHeader("Upload-Offset", String(offset));
+            if (token) xhr.setRequestHeader("X-CSRFToken", token);
+            xhr.upload.addEventListener("progress", event => {
+                if (event.lengthComputable) onProgress(event.loaded, event.total);
+            });
+            xhr.addEventListener("load", () => {
+                let data = {};
+                try { data = xhr.responseText ? JSON.parse(xhr.responseText) : {}; } catch (_) {}
+                if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+                else {
+                    const error = new Error(data.detail || `Chunk upload failed (HTTP ${xhr.status})`);
+                    error.status = xhr.status;
+                    error.data = data;
+                    reject(error);
+                }
+            });
+            xhr.addEventListener("error", () => reject(new Error("Network connection interrupted while sending a chunk")));
+            xhr.addEventListener("timeout", () => reject(new Error("Chunk upload timed out")));
+            xhr.addEventListener("abort", () => reject(new Error("Chunk upload was aborted")));
+            xhr.send(blob);
+        });
+    }
+
+    async function createOrResume(input, file, token, key) {
+        const payload = {
+            scope: input.dataset.nblUploadScope,
+            action: input.dataset.nblUploadAction,
+            filename: file.name,
+            size: file.size,
+            last_modified: file.lastModified
+        };
+        const previousId = localStorage.getItem(key);
+        if (previousId) {
+            try {
+                const resumed = await apiJson(API_BASE, "POST", {...payload, resume_id: previousId}, token);
+                return resumed;
+            } catch (error) {
+                if (error.status !== 404 && error.status !== 409 && error.status !== 410) throw error;
+                localStorage.removeItem(key);
+            }
+        }
+        const created = await apiJson(API_BASE, "POST", payload, token);
+        localStorage.setItem(key, created.upload_id);
+        return created;
+    }
+
+    async function getStatusWithRetry(statusUrl, token, ui) {
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await apiJson(statusUrl, "GET", undefined, token);
+            } catch (error) {
+                if ([400, 401, 403, 404, 410].includes(error.status) || attempt >= MAX_RETRIES) throw error;
+                ui.warning.classList.remove("d-none");
+                ui.warning.textContent = `Could not check the upload status. Retrying (${attempt + 1}/${MAX_RETRIES})…`;
+                await sleep(Math.min(8000, 500 * (2 ** attempt)));
+            }
+        }
+    }
+
+    async function transferFile(input, file, ui, token, key, initialState) {
+        const id = initialState.upload_id;
+        const statusUrl = `${API_BASE}/${encodeURIComponent(id)}`;
+        const chunkUrl = `${statusUrl}/chunks`;
+        let state = initialState;
+        let offset = Number(state.offset || 0);
+        let retries = 0;
+        let finalizeRetries = 0;
+
+        if (state.status === "complete") {
+            setProgress(ui, 100);
+            return state;
+        }
+
+        while (true) {
+            while (offset < file.size) {
+                const end = Math.min(offset + CHUNK_SIZE, file.size);
+                const chunk = file.slice(offset, end);
+                ui.stage.textContent = `Sending chunk ${Math.floor(offset / CHUNK_SIZE) + 1} of ${Math.ceil(file.size / CHUNK_SIZE)}`;
+                ui.message.textContent = `${formatBytes(offset)} of ${formatBytes(file.size)} confirmed on server`;
+
+                try {
+                    const result = await sendChunk(chunkUrl, chunk, offset, token, loaded => {
+                        const percent = ((offset + loaded) / file.size) * 100;
+                        setProgress(ui, percent);
+                        ui.message.textContent = `${formatBytes(offset + loaded)} of ${formatBytes(file.size)} transferred; ${formatBytes(offset)} confirmed on server`;
+                    });
+                    const nextOffset = Number(result.offset);
+                    if (!Number.isFinite(nextOffset) || nextOffset <= offset || nextOffset > file.size) {
+                        throw new Error("Server returned an invalid committed upload offset");
+                    }
+                    offset = nextOffset;
+                    retries = 0;
+                    ui.warning.classList.add("d-none");
+                    setProgress(ui, (offset / file.size) * 100);
+                    ui.message.textContent = `${formatBytes(offset)} of ${formatBytes(file.size)} confirmed on server`;
+                } catch (error) {
+                    if ([400, 401, 403, 413].includes(error.status)) throw error;
+                    retries += 1;
+                    if (retries > MAX_RETRIES) throw new Error(`Could not resume after ${MAX_RETRIES} attempts: ${error.message}`);
+                    ui.warning.classList.remove("d-none");
+                    ui.warning.textContent = `Connection interrupted. Checking the server's last confirmed byte and retrying (${retries}/${MAX_RETRIES})…`;
+                    await sleep(Math.min(8000, 500 * (2 ** (retries - 1))));
+                    state = await getStatusWithRetry(statusUrl, token, ui);
+                    if (state.status === "complete") {
+                        localStorage.setItem(key, id);
+                        setProgress(ui, 100);
+                        return state;
+                    }
+                    const serverOffset = Number(state.offset);
+                    if (!Number.isFinite(serverOffset) || serverOffset < 0 || serverOffset > file.size) {
+                        throw new Error("Server returned an invalid upload offset");
+                    }
+                    offset = serverOffset;
+                    ui.warning.classList.add("d-none");
+                }
+            }
+
+            try {
+                const completed = await apiJson(`${statusUrl}/complete`, "POST", {}, token);
+                localStorage.setItem(key, id);
+                setProgress(ui, 100);
+                return completed;
+            } catch (error) {
+                if ([400, 401, 403, 404, 410, 413].includes(error.status)) throw error;
+                finalizeRetries += 1;
+                if (finalizeRetries > MAX_RETRIES) {
+                    throw new Error(`Could not confirm upload completion after ${MAX_RETRIES} attempts: ${error.message}`);
+                }
+                ui.warning.classList.remove("d-none");
+                ui.warning.textContent = `Checking whether the server finalized the archive (${finalizeRetries}/${MAX_RETRIES})…`;
+                await sleep(Math.min(8000, 500 * (2 ** (finalizeRetries - 1))));
+                state = await getStatusWithRetry(statusUrl, token, ui);
+                if (state.status === "complete") {
+                    localStorage.setItem(key, id);
+                    setProgress(ui, 100);
+                    return state;
+                }
+                const serverOffset = Number(state.offset);
+                if (!Number.isFinite(serverOffset) || serverOffset < 0 || serverOffset > file.size) {
+                    throw new Error("Server returned an invalid upload offset");
+                }
+                offset = serverOffset;
+            }
+        }
+    }
+
+    function showValidationResponse(xhr) {
+        const contentType = xhr.getResponseHeader("content-type") || "";
+        if (!contentType.includes("text/html") || !xhr.responseText) return false;
+        const parsed = new DOMParser().parseFromString(xhr.responseText, "text/html");
+        if (!parsed.querySelector('[aria-invalid="true"], .is-invalid, .invalid-feedback, .alert-danger')) return false;
+        document.open();
+        document.write(xhr.responseText);
+        document.close();
+        return true;
+    }
+
+    async function submitAdminForm(form, submitter, uploadId, trackingId, token, ui) {
+        if (window.tinymce && typeof window.tinymce.triggerSave === "function") window.tinymce.triggerSave();
+        const formData = new FormData(form);
+        formData.delete("__nbl_upload_id");
+        formData.append("__nbl_upload_id", uploadId);
+        if (submitter && submitter.name) formData.append(submitter.name, submitter.value);
+
+        const action = submitter?.formAction || form.action || window.location.href;
+        const method = (submitter?.formMethod || form.method || "POST").toUpperCase();
+        const xhr = new XMLHttpRequest();
+        xhr.open(method, action, true);
+        xhr.setRequestHeader("X-NBL-Upload-ID", trackingId);
+        xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+        if (token) xhr.setRequestHeader("X-CSRFToken", token);
+
+        ui.title.textContent = "Saving the form";
+        ui.stage.textContent = "Registering archive";
+        ui.message.textContent = "The archive has been transferred and verified. Saving the record and starting background processing…";
+        setProgress(ui, 100);
+
+        return await new Promise((resolve, reject) => {
+            xhr.addEventListener("load", () => {
+                if (xhr.status < 200 || xhr.status >= 400) {
+                    if (showValidationResponse(xhr)) return resolve({validation: true});
+                    const error = new Error(`The admin form returned HTTP ${xhr.status}`);
+                    error.status = xhr.status;
+                    return reject(error);
+                }
+                if (showValidationResponse(xhr)) return resolve({validation: true});
+                resolve({responseUrl: xhr.responseURL || action});
+            });
+            xhr.addEventListener("error", () => reject(new Error("The connection was interrupted while saving the form. The completed archive is retained; retrying will not upload it again.")));
+            xhr.addEventListener("abort", () => reject(new Error("The form submission was aborted")));
+            xhr.send(formData);
+        });
+    }
+
+    async function pollTask(trackingId, responseUrl, ui) {
+        const url = `/api/storage/tasks?manifestid=${encodeURIComponent(trackingId)}`;
+        const startedAt = Date.now();
+        let consecutiveErrors = 0;
+        while (true) {
+            try {
+                const response = await fetch(url, {cache: "no-store", credentials: "same-origin"});
+                if (response.status === 404) {
+                    ui.stage.textContent = "Waiting for the task to start";
+                    ui.message.textContent = "Archive transferred. Waiting for the background task to appear…";
+                    setProgress(ui, 0, true);
+                } else {
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    const task = await response.json();
+                    const status = Number(task.status);
+                    ui.stage.textContent = labels[status] || `Stage ${status}`;
+                    setProgress(ui, Number(task.progress || 0) * 100, status === 0 || status === 1 || status === 2);
+                    if (status === 3) {
+                        ui.title.textContent = "Extracting ZIP archive";
+                        ui.message.textContent = "The server is extracting the archive. Progress is based on extracted data.";
+                    } else if (status === 4) {
+                        ui.title.textContent = "Saving files";
+                        ui.message.textContent = "The extracted files are being written to permanent storage.";
+                    } else if (status === 5) {
+                        ui.title.textContent = "Completed";
+                        ui.message.textContent = "Archive processed successfully. Opening the record…";
+                        setProgress(ui, 100);
+                        window.location.assign(responseUrl);
+                        return;
+                    } else if (status === 6 || status === 7) {
+                        throw new Error(task.error || (status === 6 ? "Processing was cancelled" : "Archive processing failed"));
+                    }
+                }
+                consecutiveErrors = 0;
+            } catch (error) {
+                consecutiveErrors += 1;
+                if (consecutiveErrors >= 8) throw error;
+                ui.warning.classList.remove("d-none");
+                ui.warning.textContent = `Temporary error while checking processing status: ${error.message}. Retrying…`;
+            }
+            if (Date.now() - startedAt > 60 * 60 * 1000) throw new Error("Timed out while waiting for archive processing");
+            await sleep(2000);
+        }
+    }
+
+    function addUploadToken(form, uploadId) {
+        let hidden = form.querySelector('input[name="__nbl_upload_id"]');
+        if (!hidden) {
+            hidden = document.createElement("input");
+            hidden.type = "hidden";
+            hidden.name = "__nbl_upload_id";
+            form.appendChild(hidden);
+        }
+        hidden.value = uploadId;
+    }
+
+    async function startUpload(form, submitter) {
+        if (form.dataset.nblUploadRunning === "1") return;
+        form.dataset.nblUploadRunning = "1";
+
+        const input = fields().find(candidate => candidate.form === form);
+        const file = input?.files?.[0] || null;
+        const existingToken = form.querySelector('input[name="__nbl_upload_id"]')?.value || "";
+        const trackingId = makeTrackingId();
+        const ui = createOverlay();
+        ui.task.textContent = `Processing task ID: ${trackingId}`;
+        const token = csrfToken(form);
+        let key = null;
+        let uploadId = existingToken;
+
+        const close = () => {
+            ui.root.remove();
+            delete form.dataset.nblUploadRunning;
+        };
+
+        try {
+            if (!token) throw new Error("CSRF token is missing. Refresh the admin page and try again.");
+            if (file) {
+                const maxSize = Number(input.dataset.nblUploadMaxSize || 0);
+                if (maxSize && file.size > maxSize) throw new Error(`File is larger than the maximum allowed size (${formatBytes(maxSize)}).`);
+                if (!file.name.toLowerCase().endsWith(".zip")) throw new Error("Only ZIP archives are accepted.");
+                key = resumeKey(input, file);
+                ui.message.textContent = "Creating or resuming upload session…";
+                let state = await createOrResume(input, file, token, key);
+                uploadId = state.upload_id;
+                addUploadToken(form, uploadId);
+                ui.message.textContent = `${formatBytes(state.offset)} of ${formatBytes(file.size)} already confirmed by the server.`;
+                await transferFile(input, file, ui, token, key, state);
+            } else if (!uploadId) {
+                throw new Error("Select a ZIP archive before saving this form.");
+            } else {
+                const state = await apiJson(`${API_BASE}/${encodeURIComponent(uploadId)}`, "GET", undefined, token);
+                if (state.status !== "complete") throw new Error("The selected archive has not finished uploading. Select the same file to resume it.");
+            }
+
+            const result = await submitAdminForm(form, submitter, uploadId, trackingId, token, ui);
+            if (result.validation) {
+                // Keep the resume key: after correcting other form fields,
+                // reselecting the same ZIP resumes the completed server-side file.
+                delete form.dataset.nblUploadRunning;
+                return;
+            }
+            if (key) localStorage.removeItem(key);
+            ui.title.textContent = "Archive accepted";
+            ui.stage.textContent = "Background processing";
+            ui.message.textContent = "The server accepted the archive. Waiting for extraction and storage…";
+            await pollTask(trackingId, result.responseUrl, ui);
+        } catch (error) {
+            showError(ui, "Upload or processing failed", error.message || String(error), "Retry", () => {
+                ui.root.remove();
+                delete form.dataset.nblUploadRunning;
+                startUpload(form, submitter);
+            });
+        }
+    }
+
+    function hasPendingUpload(form) {
+        const input = fields().find(candidate => candidate.form === form);
+        return Boolean(input?.files?.length) || Boolean(form.querySelector('input[name="__nbl_upload_id"]')?.value);
+    }
+
+    function getSubmitterFromClick(target) {
+        if (!(target instanceof Element)) return null;
+        const button = target.closest('button, input[type="submit"], input[type="image"]');
+        if (!button) return null;
+        const type = (button.getAttribute("type") || (button.tagName === "BUTTON" ? "submit" : "")).toLowerCase();
+        return type === "submit" || type === "image" ? button : null;
+    }
+
+    function onSubmit(event) {
+        const form = event.target;
+        if (!(form instanceof HTMLFormElement) || !hasPendingUpload(form)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        startUpload(form, event.submitter || null);
+    }
+
+    function onClick(event) {
+        const submitter = getSubmitterFromClick(event.target);
+        if (!submitter || !submitter.form || !hasPendingUpload(submitter.form)) return;
+        if (typeof submitter.form.reportValidity === "function" && !submitter.form.reportValidity()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        startUpload(submitter.form, submitter);
+    }
+
+    fields().forEach(input => {
+        setInlineStatus(input, "Select a ZIP archive. Uploads are sent in resumable 8 MiB chunks; brief connection losses resume from the last confirmed byte.");
+        input.addEventListener("change", () => {
+            const file = input.files?.[0];
+            setInlineStatus(input, file ? `Selected: ${file.name} (${formatBytes(file.size)}). Click Save to upload.` : "No file selected.");
+        });
+    });
+
+    window.addEventListener("click", onClick, true);
+    window.addEventListener("submit", onSubmit, true);
+    console.info("[NBL] resumable upload monitor initialized", {fields: fields().length, chunkSize: CHUNK_SIZE});
+})();
+</script>
