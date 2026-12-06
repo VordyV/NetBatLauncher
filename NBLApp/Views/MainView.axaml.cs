@@ -104,6 +104,7 @@ public partial class MainView : View
         }
 
         await UpdateMods();
+        await UpdatePlatformStatus();
 
         isLoaded = true;
 
@@ -297,6 +298,48 @@ public partial class MainView : View
             isUpdatingMods = false;
         }
     }
+
+    private async Task UpdatePlatformStatus()
+    {
+        try
+        {
+            ServerStatus status = await Launcher.Server.GetStatus();
+
+            string statusText = status switch
+            {
+                ServerStatus.Ok => "OK",
+                ServerStatus.Maintenance => "Maintenance",
+                ServerStatus.Unavailable => "Unavailable",
+                ServerStatus.Degraded => "Degraded",
+                _ => "Unknown"
+            };
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                PlatformAccessStatus.Text = statusText;
+
+                PlatformAccessStatus.Foreground = status switch
+                {
+                    ServerStatus.Ok => Brushes.LightGreen,
+                    ServerStatus.Maintenance => Brushes.Gold,
+                    ServerStatus.Unavailable => Brushes.IndianRed,
+                    ServerStatus.Degraded => Brushes.Orange,
+                    _ => Brushes.Gray
+                };
+            });
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Failed to get API status: {ex.Message}");
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                PlatformAccessStatus.Text = "No connection";
+                PlatformAccessStatus.Foreground = Brushes.IndianRed;
+            });
+        }
+    }
+
     protected async Task UpdateClients(ClientData[] clients)
     {
         isUpdatingClients = true;

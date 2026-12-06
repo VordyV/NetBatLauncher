@@ -624,4 +624,13 @@
   <data name="Customization" xml:space="preserve">
     <value>КАСТОМИЗАЦИЯ</value>
   </data>
+  <data name="GamePathSelectTitle" xml:space="preserve">
+    <value>Выберите папку</value>
+  </data>
+  <data name="Change" xml:space="preserve">
+    <value>Изменить</value>
+  </data>
+  <data name="DemosFolder" xml:space="preserve">
+    <value>Папка демок</value>
+  </data>
 </root>
