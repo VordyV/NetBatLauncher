@@ -15,9 +15,17 @@ public class GameServer
 
     public Status? Status;
 
-    public async Task LoadData(int timeout = 3000)
+    public async Task<bool> LoadData(int timeout = 3000)
     {
-        GameSpy3 gs3 = new GameSpy3(this.Address, this.QueryPort, timeout: timeout);
-        this.Status = await gs3.GetStatus();
+        try
+        {
+            GameSpy3 gs3 = new GameSpy3(this.Address, this.QueryPort, timeout: timeout);
+            this.Status = await gs3.GetStatus();
+            return true;
+        }
+        catch (Exception e)
+        {
+            return false;
+        }
     }
 }

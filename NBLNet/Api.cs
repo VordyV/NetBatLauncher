@@ -156,4 +156,58 @@ public class Api
         string rowData = await this.Request(HttpMethod.Get, $"/api/games/servers/numplayers/all");
         return int.Parse(rowData);
     }
+
+    public async Task<GameMap> GetGameMap(string gameId, string mapId)
+    {
+        string rowData = await this.Request(HttpMethod.Get, $"/api/games/map?gameid={gameId}&mapid={mapId}");
+        return JsonSerializer.Deserialize<GameMap>(rowData)!;
+    }
+    
+    public async Task<GameMap[]> GetGameMaps(string gameId)
+    {
+        string rowData = await this.Request(HttpMethod.Get, $"/api/games/maps?gameid={gameId}");
+        List<GameMap> gameMaps = new();
+        
+        using JsonDocument doc = JsonDocument.Parse(rowData);
+        JsonElement root = doc.RootElement;
+        
+        foreach (JsonElement item in root.GetProperty("maps").EnumerateArray())
+        {
+            gameMaps.Add(JsonSerializer.Deserialize<GameMap>(item)!);
+        }
+        
+        return gameMaps.ToArray();
+    }
+    
+    public async Task<News[]> GetNews(int limit = 10, int offset = 0, string? langCode = null)
+    {
+        string rowData = await this.Request(HttpMethod.Get, $"/api/news?limit={limit}&offset={offset}" + (langCode == null ? "" : $"&langcode={langCode}"));
+        List<News> news = new();
+        
+        using JsonDocument doc = JsonDocument.Parse(rowData);
+        JsonElement root = doc.RootElement;
+        
+        foreach (JsonElement item in root.EnumerateArray())
+        {
+            news.Add(JsonSerializer.Deserialize<News>(item)!);
+        }
+        
+        return news.ToArray();
+    }
+    
+    public async Task<Notification[]> GetNotifications(string? langCode = null)
+    {
+        string rowData = await this.Request(HttpMethod.Get, $"/api/notifications" + (langCode == null ? "" : $"&langcode={langCode}"));
+        List<Notification> notifications = new();
+        
+        using JsonDocument doc = JsonDocument.Parse(rowData);
+        JsonElement root = doc.RootElement;
+        
+        foreach (JsonElement item in root.EnumerateArray())
+        {
+            notifications.Add(JsonSerializer.Deserialize<Notification>(item)!);
+        }
+        
+        return notifications.ToArray();
+    }
 }
