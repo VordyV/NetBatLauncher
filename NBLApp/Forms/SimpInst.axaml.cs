@@ -116,10 +116,25 @@ public partial class SimpInst : UserControl
             var progress = new Progress<ClientUpdateProgress>(UpdateProgress);
             var token = _installationCancellation.Token;
 
-            await update.InstallGameAsync(Launcher.ServerAddress, "bf2142", path, progress, token);
+            // 1. Основные файлы игры
+            await update.InstallGameAsync(
+                Launcher.ServerAddress, "bf2142", path, progress, token);
+
+            // 2. Стандартный мод
+            await update.InstallDefaultModAsync(
+                Launcher.ServerAddress, "bf2142", path, progress, token);
+
+            // 3. Стандартные карты
+            await update.InstallDefaultMapsAsync(
+                Launcher.ServerAddress, "bf2142", path, progress, token);
+
             TextBlockStatus.Text = Locale.Get("InstallFinishing");
 
-            await update.InstallClientAsync(Launcher.ServerAddress, "bf2142", path, Launcher.ClientId, progress, token);
+            // 4. Выбранный клиент
+            await update.InstallClientAsync(
+                Launcher.ServerAddress, "bf2142", path,
+                Launcher.ClientId, progress, token);
+
             await Game.GetClients();
 
             if (!Game.Clients.ContainsKey(Launcher.ClientId))

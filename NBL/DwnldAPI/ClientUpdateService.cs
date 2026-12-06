@@ -497,4 +497,199 @@ public class ClientUpdateService
             ActiveDownloads = active.Values.OrderBy(x => x.FileIndex).ToList()
         });
     }
+    public async Task<GameApiInfo> GetGameInfoAsync(
+    string server, string gameId, CancellationToken token = default)
+    {
+        string url = $"{server.TrimEnd('/')}/api/game?gameid={Uri.EscapeDataString(gameId)}";
+
+        Logger.Info($"Getting game info: {url}");
+
+        string json = await _downloadService.GetStringAsync(url, token);
+
+        GameApiInfo info = JsonSerializer.Deserialize<GameApiInfo>(json, JsonOptions)
+            ?? throw new InvalidOperationException("API не вернул информацию об игре.");
+
+        if (!info.Files)
+            throw new InvalidDataException($"У игры '{gameId}' отсутствуют файлы для загрузки.");
+
+        Logger.Info(
+            $"Game info: {info.Name}, referenceClient={info.ReferenceClientId}, " +
+            $"defaultMod={info.DefaultModId}, defaultMaps={info.DefaultMaps.Count}");
+
+        return info;
+    }
+    public async Task<List<GameMapInfo>> GetGameMapsAsync(
+    string server, string gameId, CancellationToken token = default)
+    {
+        string url = $"{server.TrimEnd('/')}/api/games/maps" +
+            $"?default_only=false&limit=50&offset=0&gameid={Uri.EscapeDataString(gameId)}";
+
+        Logger.Info($"Getting game maps: {url}");
+
+        string json = await _downloadService.GetStringAsync(url, token);
+
+        GameMapsResponse response =
+            JsonSerializer.Deserialize<GameMapsResponse>(json, JsonOptions)
+            ?? throw new InvalidOperationException("API не вернул список карт.");
+
+        Logger.Info($"Game maps received: {response.Maps.Count}");
+
+        return response.Maps;
+    }
+    public async Task<GameManifest> GetMapManifestAsync(
+    string server, string gameId, string mapId, CancellationToken token = default)
+    {
+        string url = $"{server.TrimEnd('/')}/api/games/maps/files/manifest" +
+            $"?gameid={Uri.EscapeDataString(gameId)}&mapid={Uri.EscapeDataString(mapId)}";
+
+        Logger.Info($"Getting map manifest: map={mapId}, url={url}");
+
+        string json = await _downloadService.GetStringAsync(url, token);
+
+        GameManifest manifest = JsonSerializer.Deserialize<GameManifest>(json, JsonOptions)
+            ?? throw new InvalidOperationException($"API не вернул манифест карты '{mapId}'.");
+
+        if (manifest.Files.Count == 0)
+            throw new InvalidDataException($"Манифест карты '{mapId}' пуст.");
+
+        Logger.Info($"Map manifest received: map={mapId}, files={manifest.Files.Count}");
+
+        return manifest;
+    }
+    public async Task InstallDefaultMapsAsync(
+    string server,
+    string gameId,
+    string gamePath,
+    IProgress<ClientUpdateProgress>? progress = null,
+    CancellationToken token = default)
+    {
+        GameApiInfo game = await GetGameInfoAsync(server, gameId, token);
+        List<GameMapInfo> maps = await GetGameMapsAsync(server, gameId, token);
+
+        var mapsById = maps.ToDictionary(
+            m => m.MapId,
+            StringComparer.OrdinalIgnoreCase);
+
+        Logger.Info($"Installing default maps: count={game.DefaultMaps.Count}");
+
+        foreach (string mapId in game.DefaultMaps)
+        {
+            token.ThrowIfCancellationRequested();
+
+            if (!mapsById.TryGetValue(mapId, out GameMapInfo? map))
+                throw new InvalidDataException(
+                    $"Карта '{mapId}' отсутствует в списке API.");
+
+            if (!map.Files)
+                throw new InvalidDataException(
+                    $"У карты '{map.Name}' отсутствуют файлы на сервере.");
+
+            Logger.Info($"Installing map: {map.Name} ({mapId})");
+
+            GameManifest manifest = await GetMapManifestAsync(
+                server, gameId, mapId, token);
+
+            string levelsPath = Path.Combine(
+     gamePath, "mods", "bf2142", "Levels");
+
+            Directory.CreateDirectory(levelsPath);
+
+            await UpdateFilesAsync(
+                manifest,
+                gamePath,
+                levelsPath,
+                null,
+                progress,
+                token);
+
+            Logger.Info($"Map installed: {map.Name} ({mapId})");
+        }
+
+        Logger.Info($"Default maps installation completed: count={game.DefaultMaps.Count}");
+    }
+    public async Task<List<GameModInfo>> GetGameModsAsync(
+    string server, string gameId, CancellationToken token = default)
+    {
+        string url = $"{server.TrimEnd('/')}/api/games/mods" +
+            $"?limit=50&offset=0&gameid={Uri.EscapeDataString(gameId)}";
+
+        Logger.Info($"Getting game mods: {url}");
+
+        string json = await _downloadService.GetStringAsync(url, token);
+
+        GameModsResponse response =
+            JsonSerializer.Deserialize<GameModsResponse>(json, JsonOptions)
+            ?? throw new InvalidOperationException("API не вернул список модов.");
+
+        Logger.Info($"Game mods received: {response.Mods.Count}");
+
+        return response.Mods;
+    }
+    public async Task<GameManifest> GetModManifestAsync(
+    string server, string gameId, string modId, CancellationToken token = default)
+    {
+        string url = $"{server.TrimEnd('/')}/api/games/mods/files/manifest" +
+            $"?gameid={Uri.EscapeDataString(gameId)}&modid={Uri.EscapeDataString(modId)}";
+
+        Logger.Info($"Getting mod manifest: mod={modId}, url={url}");
+
+        string json = await _downloadService.GetStringAsync(url, token);
+
+        GameManifest manifest = JsonSerializer.Deserialize<GameManifest>(json, JsonOptions)
+            ?? throw new InvalidOperationException($"API не вернул манифест мода '{modId}'.");
+
+        if (manifest.Files.Count == 0)
+            throw new InvalidDataException($"Манифест мода '{modId}' пуст.");
+
+        Logger.Info($"Mod manifest received: mod={modId}, files={manifest.Files.Count}");
+
+        return manifest;
+    }
+    public async Task InstallDefaultModAsync(
+    string server,
+    string gameId,
+    string gamePath,
+    IProgress<ClientUpdateProgress>? progress = null,
+    CancellationToken token = default)
+    {
+        GameApiInfo game = await GetGameInfoAsync(server, gameId, token);
+
+        if (string.IsNullOrWhiteSpace(game.DefaultModId))
+            throw new InvalidDataException("У игры не указан default_mod_id.");
+
+        List<GameModInfo> mods = await GetGameModsAsync(server, gameId, token);
+
+        GameModInfo? mod = mods.FirstOrDefault(
+            m => string.Equals(
+                m.ModId, game.DefaultModId, StringComparison.OrdinalIgnoreCase));
+
+        if (mod == null)
+            throw new InvalidDataException(
+                $"Стандартный мод '{game.DefaultModId}' отсутствует в API.");
+
+        string modPath = Path.Combine(gamePath, "mods", "bf2142");
+
+        Directory.CreateDirectory(modPath);
+
+        if (!mod.Files)
+        {
+            Logger.Warning(
+                $"Default mod '{mod.ModId}' has no files available. Skipping mod download.");
+
+            return;
+        }
+
+        GameManifest manifest = await GetModManifestAsync(
+            server, gameId, mod.ModId, token);
+
+        await UpdateFilesAsync(
+            manifest,
+            gamePath,
+            modPath,
+            null,
+            progress,
+            token);
+
+        Logger.Info($"Default mod installed: {mod.Name} ({mod.ModId})");
+    }
 }
