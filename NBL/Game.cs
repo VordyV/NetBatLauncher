@@ -244,18 +244,13 @@ public class Game
 
     public async Task<StateSnapshot?> GetStateSnapshot() =>
         await Launcher.GetStateSnapshot(Id);
-
-
     public string[] BuildLaunchParams(Dictionary<string, object> parameters)
     {
         List<string> args = new();
 
-        bool widescreen = parameters.TryGetValue("widescreen", out object? wideValue)
+        bool widescreen =
+            parameters.TryGetValue("widescreen", out object? wideValue)
             && wideValue is true;
-
-        bool fullscreen = !widescreen
-            && parameters.TryGetValue("fullscreen", out object? fullValue)
-            && fullValue is true;
 
         foreach (var param in parameters)
         {
@@ -277,7 +272,9 @@ public class Game
             args.AddRange(builtArgs);
         }
 
-        if (fullscreen)
+        bool fullscreen = parameters.TryGetValue("fullscreen", out object? fullValue) && fullValue is true;
+
+        if (widescreen || fullscreen)
         {
             try
             {
@@ -302,6 +299,7 @@ public class Game
 
         return args.ToArray();
     }
+
 
 
     public void SetLaunchParameters(Dictionary<string, object> parameters)

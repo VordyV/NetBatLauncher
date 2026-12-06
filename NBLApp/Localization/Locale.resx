@@ -624,4 +624,13 @@
   <data name="Customization" xml:space="preserve">
     <value>CUSTOMIZATION</value>
   </data>
+  <data name="GamePathSelectTitle" xml:space="preserve">
+    <value>Select folder</value>
+  </data>
+  <data name="Change" xml:space="preserve">
+    <value>Change</value>
+  </data>
+  <data name="DemosFolder" xml:space="preserve">
+    <value>Demos folder</value>
+  </data>
 </root>

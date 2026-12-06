@@ -5,6 +5,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Irihi.Avalonia.Shared.Contracts;
 using NBL;
 using NBL.Models;
@@ -12,10 +13,11 @@ using NBL.Services;
 using NBLApp.Localization;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
-using Avalonia.Threading;
+using System.Threading.Tasks;
 
 namespace NBLApp.Forms;
 
@@ -32,11 +34,13 @@ public partial class SettingsGear : UserControl
     private AudioSettingsService? AudioSettingsService;
     private GameAudioSettings AudioSettings = new();
     private bool AudioSettingsAvailable;
+    private string? _selectedGamePath;
 
     public string LogDirectory => Logger.LogDirectory;
+    public string DemoDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"Battlefield 2142","Profiles","Default","demos");
     public string LauncherVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "Unknown";
     private static readonly int[] FpsLimits =
-    {0, 30, 60, 100, 120, 144, 165, 180, 200, 240, 480, 500, 1000 };
+    {0, 30, 60, 100, 120, 144, 165, 180, 200, 240, 480, 500, 1000};
 
     private int FpsLimit = 100;
     private bool VoiceHelpEnabled = false;
@@ -66,6 +70,7 @@ public partial class SettingsGear : UserControl
         LoadGameConfigSettings();
         LoadGameLanguage();
         LoadGameKey();
+        LoadGamePath();
     }
 
     private void LoadLanguageSettings()
@@ -122,7 +127,13 @@ public partial class SettingsGear : UserControl
         if (RegistryKeyService.GenerateAndSetKey())
             LoadGameKey();
     }
-
+    private void ButtonToggleGameKeyHash_OnClick(
+    object? sender,
+    RoutedEventArgs e)
+    {
+        TextBoxGameKeyMd5.RevealPassword =
+            !TextBoxGameKeyMd5.RevealPassword;
+    }
     private async void ButtonCopyGameKeyHash_OnClick(object? sender, RoutedEventArgs e)
     {
         try
@@ -138,7 +149,123 @@ public partial class SettingsGear : UserControl
             Logger.Error("Failed to copy game key hash", ex);
         }
     }
+    private void LoadGamePath()
+    {
+        if (Game.TryGetPath(out string? path))
+        {
+            _selectedGamePath = path;
+            TextBoxGamePath.Text = path;
+        }
+        else
+        {
+            _selectedGamePath = null;
+            TextBoxGamePath.Text = "";
+        }
+    }
 
+    private async void ButtonOpenGamePath_OnClick(
+        object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string? path = _selectedGamePath;
+
+            if (string.IsNullOrWhiteSpace(path) ||
+                !Directory.Exists(path))
+                return;
+
+            var topLevel = TopLevel.GetTopLevel(this);
+
+            if (topLevel != null)
+            {
+                await topLevel.Launcher.LaunchDirectoryInfoAsync(
+                    new DirectoryInfo(path));
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Failed to open game directory", ex);
+        }
+    }
+
+    private async void ButtonChangeGamePath_OnClick(
+        object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var topLevel = TopLevel.GetTopLevel(this);
+
+            if (topLevel == null)
+                return;
+
+            var folders = await topLevel.StorageProvider.OpenFolderPickerAsync(
+                new FolderPickerOpenOptions
+                {
+                    Title = Locale.Get("GamePathSelectTitle"),
+                    AllowMultiple = false
+                });
+
+            if (folders.Count == 0)
+                return;
+
+            string path = folders[0].Path.LocalPath;
+
+            if (!File.Exists(Path.Combine(path, "BF2142.exe")))
+            {
+                Logger.Warning($"Invalid game directory selected: {path}");
+                return;
+            }
+
+            _selectedGamePath = Path.GetFullPath(path);
+            TextBoxGamePath.Text = _selectedGamePath;
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Failed to select game directory", ex);
+        }
+    }
+    private bool SaveGamePath()
+    {
+        if (string.IsNullOrWhiteSpace(_selectedGamePath))
+            return Game.TryGetPath(out _);
+
+        string path = Path.GetFullPath(_selectedGamePath);
+
+        if (!Directory.Exists(path) ||
+            !File.Exists(Path.Combine(path, "BF2142.exe")))
+        {
+            Logger.Warning($"Invalid game path: {path}");
+            return false;
+        }
+
+        if (Game.TryGetPath(out string? currentPath) &&
+            string.Equals(
+                Path.GetFullPath(currentPath),
+                path,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Сначала регистрируем новую папку в Windows.
+        if (!RegistryKeyService.RegisterGame(path))
+        {
+            Logger.Warning($"Failed to register new game path: {path}");
+            return false;
+        }
+
+        // После успешной регистрации сохраняем путь лаунчера.
+        var registry = Game.GetRegistry();
+
+        if (!registry.HasSection(Game.Id))
+            registry.AddSection(Game.Id);
+
+        registry.Set(Game.Id, "path", path);
+
+        Logger.Info($"Game path changed: '{currentPath}' -> '{path}'");
+
+        return true;
+    }
     private void DisableVideoSettings()
     {
         VideoSettingsAvailable = false;
@@ -154,7 +281,50 @@ public partial class SettingsGear : UserControl
 
         TextBlockVideoSettingsStatus.IsVisible = true;
     }
+    private async Task<bool> SaveGamePathAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_selectedGamePath))
+            return true;
 
+        string path = Path.GetFullPath(_selectedGamePath);
+
+        if (!Directory.Exists(path) ||
+            !File.Exists(Path.Combine(path, "BF2142.exe")))
+        {
+            Logger.Warning($"Invalid game path: {path}");
+            return false;
+        }
+
+        string? currentPath = null;
+        Game.TryGetPath(out currentPath);
+
+        if (string.Equals(
+            currentPath,
+            path,
+            StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (!RegistryKeyService.RegisterGame(path))
+        {
+            Logger.Warning($"Failed to register new game path: {path}");
+            return false;
+        }
+
+        var registry = Game.GetRegistry();
+
+        if (!registry.HasSection(Game.Id))
+            registry.AddSection(Game.Id);
+
+        registry.Set(Game.Id, "path", path);
+
+        await Game.CheckInstall();
+
+        Logger.Info($"Game path changed: '{currentPath}' -> '{path}'");
+
+        return true;
+    }
     private void LoadVideoSettings()
     {
         try
@@ -406,6 +576,23 @@ public partial class SettingsGear : UserControl
             Logger.Error("Failed to open log directory", ex);
         }
     }
+    private async void OpenDemos_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(DemoDirectory);
+
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = DemoDirectory,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"Failed to open demos directory: {ex}");
+        }
+    }
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         Dispatcher.UIThread.Post(() =>
@@ -477,6 +664,8 @@ public partial class SettingsGear : UserControl
             SaveVideoSettings();
             SaveAudioSettings();
             SaveGameConfigSettings();
+            if (!await SaveGamePathAsync())
+                return;
 
             if (DataContext is IDialogContext ctx)
                 ctx.Close();

@@ -1,32 +1,47 @@
-﻿using System.Diagnostics;
-using System.Net;
-using System.Text.Json.Serialization;
+﻿
 using System.Net.NetworkInformation;
-using System.Text;
-using System.Text.RegularExpressions;
+using System.Text.Json.Serialization;
 
 namespace NBLNet;
 
 public class GameClient
 {
     [JsonPropertyName("ident")]
-    public string Id { get; set; }
+    public string Id { get; set; } = "";
+
     [JsonPropertyName("name")]
-    public string Name { get; set; }
+    public string Name { get; set; } = "";
+
     [JsonPropertyName("short_name")]
-    public string ShortName { get; set; }
+    public string ShortName { get; set; } = "";
+
     [JsonPropertyName("files")]
     public bool HasFiles { get; set; }
+
     [JsonPropertyName("reference")]
     public bool HasReference { get; set; }
-    [JsonPropertyName("address")]
-    public string MasterServerAddress { get; set; }
+
+    [JsonPropertyName("ms_address")]
+    public string? MasterServerAddress { get; set; }
 
     public async Task<long> DetermineDelay()
     {
-        using Ping pingSender = new Ping();
-        PingReply reply = await pingSender.SendPingAsync(this.MasterServerAddress, 5000);
-        if (reply.Status != IPStatus.Success) return -1;
-        return reply.RoundtripTime;
+        if (string.IsNullOrWhiteSpace(MasterServerAddress))
+            return -1;
+
+        try
+        {
+            using Ping pingSender = new();
+            PingReply reply = await pingSender.SendPingAsync(
+                MasterServerAddress, 5000);
+
+            return reply.Status == IPStatus.Success
+                ? reply.RoundtripTime
+                : -1;
+        }
+        catch
+        {
+            return -1;
+        }
     }
 }

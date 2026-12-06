@@ -226,6 +226,8 @@ public partial class MainGeneralView : View
                         QueryPort = entry.Server.QueryPort
                     };
 
+                    row.IsFavorite = _favorites.Contains(row.FavoriteKey);
+
                     try
                     {
                         var gameServer = new GameServer
