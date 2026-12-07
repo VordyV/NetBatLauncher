@@ -3,15 +3,77 @@ load_dotenv()
 from nbl_server import NetBatLauncherServer
 import uvicorn
 import os
+import argparse
+import pathlib
+from tortoise.context import TortoiseContext
+from tortoise.migrations.autodetector import MigrationAutodetector
+from tortoise.migrations.api import migrate
+import asyncio
 
+
+async def _migrate():
+	cfg = {
+		"connections": {
+			"default": os.getenv("DB_URL", "sqlite://:memory:"),
+		},
+		"apps": {
+			"models": {
+				"models": [
+					'tessellock.models',
+					'tessellock.sadaps',
+					'nbl_server.models',
+				],
+				"default_connection": "default",
+				"migrations": "migrations",
+			},
+		},
+	}
+
+	migrations_dir = pathlib.Path("migrations")
+	migrations_dir.mkdir(parents=True, exist_ok=True)
+
+	init_file = migrations_dir / "__init__.py"
+	init_file.touch(exist_ok=True)
+
+	async with TortoiseContext() as ctx:
+		await ctx.init(config=cfg)
+
+		autodetector = MigrationAutodetector(ctx.apps, apps_config=cfg.get("apps"))
+
+		writers = await autodetector.changes()
+
+		if not writers:
+			print("No model changes detected")
+			return
+
+		for writer in writers:
+			path = writer.write()
+			print(f"Migration '{path}' created")
+
+		try:
+			await migrate(config=cfg)
+			print(f"Changes applied")
+		except Exception as e:
+			print(f"Changes were not applied: {e}")
+			return
+
+		print("Done.")
 
 if __name__ == "__main__":
-	nbl = NetBatLauncherServer()
 
-	uvicorn.run(
-		nbl.app,
-		host=os.getenv("NBL_SERV_ADDR", "0.0.0.0"),
-		port=int(os.getenv("NBL_SERV_PORT", "5000")),
-		proxy_headers=True,
-		forwarded_allow_ips="*",
-	)
+	parser = argparse.ArgumentParser()
+	parser.add_argument('--migrate', default=False, type=bool, help='Execute DB migration in case of changes')
+	args = parser.parse_args()
+
+	if args.migrate:
+		asyncio.run(_migrate())
+	else:
+		nbl = NetBatLauncherServer()
+
+		uvicorn.run(
+			nbl.app,
+			host=os.getenv("NBL_SERV_ADDR", "0.0.0.0"),
+			port=int(os.getenv("NBL_SERV_PORT", "5000")),
+			proxy_headers=True,
+			forwarded_allow_ips="*",
+		)
