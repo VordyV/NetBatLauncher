@@ -422,9 +422,49 @@ public partial class MainView : View
 
         await UpdateButtonMA(Game.Status);
     }
+    private async void ButtonNotifications_OnClick(
+    object? sender,
+    RoutedEventArgs e)
+    {
+        try
+        {
+            var notifications = await Launcher.Server.GetNotifications(
+                Locale.CurrentCulture.TwoLetterISOLanguageName);
 
+            if (notifications.Length == 0)
+            {
+                Notify.ShowInfo(
+                    Locale.Get("NotificationsTitle"),
+                    Locale.Get("NoNotifications"));
 
+                return;
+            }
 
+            foreach (var notification in notifications)
+            {
+                if (notification.IsCritical)
+                {
+                    Notify.ShowWarning(
+                        Locale.Get("NotificationsTitle"),
+                        notification.Text);
+                }
+                else
+                {
+                    Notify.ShowInfo(
+                        Locale.Get("NotificationsTitle"),
+                        notification.Text);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("Failed to load notifications.", ex);
+
+            Notify.ShowError(
+                Locale.Get("NotificationsTitle"),
+                Locale.Get("NotificationsLoadFailed"));
+        }
+    }
     private async Task UpdateButtonMA(GameStatus status)
     {
         await Dispatcher.UIThread.InvokeAsync(() =>

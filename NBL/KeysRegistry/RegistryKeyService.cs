@@ -96,9 +96,10 @@ public static class RegistryKeyService
         }
     }
 
+
     public static bool GenerateAndSetKey()
     {
-        string key = GetSavedKey() ?? GenerateKey();
+        string key = GenerateKey();
 
         if (!SetKey(key))
             return false;
@@ -106,6 +107,7 @@ public static class RegistryKeyService
         SaveKey(key);
         return true;
     }
+
 
     public static bool SetKey(string key)
     {
