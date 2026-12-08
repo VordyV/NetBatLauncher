@@ -1,6 +1,6 @@
 from dotenv import load_dotenv
 load_dotenv()
-from nbl_server import NetBatLauncherServer
+from nbl_server import NetBatLauncherServer, __version__
 import uvicorn
 import os
 import argparse
@@ -10,6 +10,7 @@ from tortoise.migrations.autodetector import MigrationAutodetector
 from tortoise.migrations.api import migrate
 import asyncio
 import sys
+from loguru import logger
 
 
 async def _migrate(fake: bool, appmig: bool):
@@ -47,23 +48,28 @@ async def _migrate(fake: bool, appmig: bool):
 		writers = await autodetector.changes()
 
 		if not writers:
-			print("No model changes detected")
+			logger.info("MIGRATION: No model changes detected")
 
 		for writer in writers:
 			path = writer.write()
-			print(f"Migration '{path}' created")
+			logger.info(f"MIGRATION: Migration '{path}' created")
 
 		if appmig:
 			try:
 				await migrate(config=cfg, fake=fake)
-				print(f"Changes applied")
+				logger.info(f"MIGRATION: Changes applied")
 			except Exception as e:
-				print(f"Changes were not applied: {e}")
+				logger.info(f"MIGRATION: Changes were not applied: {e}")
 				return
 
-		print("Done.")
+		logger.info("MIGRATION: Done.")
 
 if __name__ == "__main__":
+	pathlib.Path("logs").mkdir(parents=True, exist_ok=True)
+
+	logger.remove()
+	logger.add(sys.stdout, colorize=True, format="[{time:HH:mm:ss}] <level>{level}</level>: {message}", level="INFO", enqueue=True, filter=lambda record: record["level"].name in ["DEBUG", "INFO", "ERROR"])
+	logger.add("logs/{time:DD-MM-YYYY}.log", format="{time:HH:mm:ss}: {level}: {message}", rotation="00:00", level="TRACE", enqueue=True)
 
 	parser = argparse.ArgumentParser()
 	parser.add_argument('--mig', action="store_true", help='Execute DB migration in case of changes')
@@ -72,14 +78,23 @@ if __name__ == "__main__":
 	args = parser.parse_args()
 
 	if args.mig:
+		logger.info(f"Program is running in DB migration mode: mig={args.mig}, fakemig={args.fakemig}, appmig={args.appmig}")
 		asyncio.run(_migrate(args.fakemig, args.appmig))
 	else:
+		logger.info(f"Net Bat Launcher server API - v{__version__}")
+
+		host = os.getenv("NBL_SERV_ADDR", "0.0.0.0")
+		port = int(os.getenv("NBL_SERV_PORT", "5000"))
+
+		logger.info(f"Host: {host}:{port}")
+
 		nbl = NetBatLauncherServer()
 
 		uvicorn.run(
 			nbl.app,
-			host=os.getenv("NBL_SERV_ADDR", "0.0.0.0"),
-			port=int(os.getenv("NBL_SERV_PORT", "5000")),
+			host=host,
+			port=port,
 			proxy_headers=True,
 			forwarded_allow_ips="*",
+			log_level="CRITICAL"
 		)
