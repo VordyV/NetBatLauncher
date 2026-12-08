@@ -11,6 +11,7 @@ from tortoise.migrations.api import migrate
 import asyncio
 import sys
 from loguru import logger
+import multiprocessing
 
 
 async def _migrate(fake: bool, appmig: bool):
@@ -65,6 +66,8 @@ async def _migrate(fake: bool, appmig: bool):
 		logger.info("MIGRATION: Done.")
 
 if __name__ == "__main__":
+	multiprocessing.freeze_support()
+
 	pathlib.Path("logs").mkdir(parents=True, exist_ok=True)
 
 	logger.remove()
