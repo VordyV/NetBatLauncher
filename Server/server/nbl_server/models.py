@@ -166,6 +166,8 @@ class NewsMLTextModel(MultiLangText):
 		table=f"{_PREFIX_MODEL}_news_mlt"
 		unique_together = (("news", "lang_code"),)
 
+	#def __admin_repr__(self, request) -> str: return f"{self.name}"
+
 class GameMapModel(Model):
 	id = fields.IntField(primary_key=True)
 	ident = fields.CharField(max_length=64, index=True)

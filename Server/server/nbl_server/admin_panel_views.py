@@ -121,9 +121,11 @@ class GameAPView(FileUploadAPView):
 		fields = [EnumField("lang_code", enum=Language, label="Language", required=True), TinyMCEEditorField("text", label="Text", version_tinymce="6.4", toolbar="undo redo | formatselect | bold italic backcolor forecolor fontsize | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | removeformat | link unlink", extra_options={"plugins": ["link", "lists", "autolink"], "default_link_target": "_blank", "link_assume_external_targets": True})]
 		extra = 0
 		menu_label = "Disclaimers"
+		display_name = "disclaimers"
 
 	menu_label = "Games"
 	upload_scope = "games"
+	display_name = "game"
 
 	fields = [
 		StringField("ident", label="ID", required=True),
@@ -231,6 +233,8 @@ class FileManifestAPView(APView):
 		key = "manifest-files"
 
 		fk_attr = "manifest_id"
+		menu_label = "Files"
+		display_name = "file"
 
 		@staticmethod
 		async def _getter_size(request, obj):
@@ -288,6 +292,7 @@ class GameClientAPView(FileUploadAPView):
 	action_permissions: dict[str, str] = {"setreference": "gameclients.setreference"}
 
 	menu_label = "Clients"
+	display_name = "client"
 	upload_scope = "gameclients"
 
 	@staticmethod
@@ -373,6 +378,7 @@ class GameModAPView(FileUploadAPView):
 	action_permissions: dict[str, str] = {"set_default": "gamemods.setdefault"}
 
 	menu_label = "Mods"
+	display_name = "mod"
 	upload_scope = "gamemods"
 
 	@staticmethod
@@ -450,6 +456,7 @@ class GameServerAPView(APView):
 	action_permissions: dict[str, str] = {}
 
 	menu_label = "Game servers"
+	display_name = "server"
 
 	fields = [
 		HasOne("client", key="game-client-model"),
@@ -481,8 +488,10 @@ class NewsAPView(APView):
 		]
 		extra = 0
 		menu_label = "Texts"
+		display_name = "text"
 
 	menu_label = "News"
+	display_name = "news"
 
 	@staticmethod
 	async def _getter_title(request, obj):
@@ -546,7 +555,8 @@ class GameMapAPView(FileUploadAPView):
 			TinyMCEEditorField("text", label="Text", version_tinymce="6.4", toolbar="undo redo | formatselect | bold italic backcolor forecolor fontsize | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | removeformat | link unlink", extra_options={"plugins": ["link", "lists", "autolink"], "default_link_target": "_blank", "link_assume_external_targets": True})
 		]
 		extra = 0
-		menu_label = "Texts"
+		menu_label = "Map descriptions"
+		display_name = "map description"
 
 	class ModeSizesInline(InlineModelView):
 		model = GameMapModeSizeModel
@@ -558,7 +568,8 @@ class GameMapAPView(FileUploadAPView):
 			FileField("preview", label="Mode / size preview", storage=_preview_storage, upload_folder="maps/modes", accept="image/png,image/jpeg,image/webp", max_size=_MAX_PREVIEW_SIZE),
 		]
 		extra = 1
-		menu_label = "Modes and sizes"
+		menu_label = "Modes"
+		display_name = "mode"
 
 	upload_scope = "gamemaps"
 	permission_read = "gamemaps.read"
@@ -568,6 +579,7 @@ class GameMapAPView(FileUploadAPView):
 	action_permissions: dict[str, str] = {}
 
 	menu_label = "Maps"
+	display_name = "map"
 
 	@staticmethod
 	async def _getter_has_file_manifest(request, obj):
@@ -610,12 +622,14 @@ class PermanentNotificationAPView(APView):
 		fk_attr = "notification"
 		fields = [
 			EnumField("lang_code", enum=Language, label="Language", required=True),
-			TextAreaField("text", label="Banner text", required=True),
+			TinyMCEEditorField("text", label="Banner text", version_tinymce="6.4", toolbar="undo redo | formatselect | bold italic backcolor forecolor fontsize | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | removeformat | link unlink", extra_options={"plugins": ["link", "lists", "autolink"], "default_link_target": "_blank", "link_assume_external_targets": True}),
 		]
 		extra = 0
-		menu_label = "Translations"
+		menu_label = "Notification texts"
+		display_name = "text"
 
 	menu_label = "Permanent notifications"
+	display_name = "notification"
 
 	@staticmethod
 	async def _getter_text(request: Request, obj: Any):
@@ -632,7 +646,7 @@ class PermanentNotificationAPView(APView):
 
 	fields = [
 		IntegerField("id", label="ID", read_only=True, exclude_from_create=True, exclude_from_edit=True),
-		BooleanField("is_critical", label="Critical banner"),
+		BooleanField("is_critical", label="Critical", help_text="Contains rather important information compared to other notifications. Banner should be displayed in a different style"),
 		StringField("text", label="Text preview", getter=_getter_text, exclude_from_create=True, exclude_from_edit=True),
 		DateTimeField("created_at", label="Creation time", read_only=True, exclude_from_create=True, exclude_from_edit=True),
 		DateTimeField("modified", label="Update time", read_only=True, exclude_from_create=True, exclude_from_edit=True),
