@@ -18,6 +18,11 @@ on:
         type: boolean
         required: false
         default: false
+      restart_services:
+        description: "Restart services"
+        type: boolean
+        required: true
+        default: true
 
 permissions:
   contents: read
@@ -138,6 +143,10 @@ jobs:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USERNAME: ${{ secrets.SSH_USERNAME }}
           SSH_PORT: ${{ secrets.SSH_PORT || '22' }}
+          MIG: ${{ inputs.mig }}
+          FAKEMIG: ${{ inputs.fakemig }}
+          APPMIG: ${{ inputs.appmig }}
+          RESTART_SERVICES: ${{ inputs.restart_services }}
 
         run: |
           set -euo pipefail
@@ -216,6 +225,7 @@ jobs:
 
       - name: Restart services
         uses: appleboy/ssh-action@v1
+        if: ${{ inputs.restart_services }}
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USERNAME }}
