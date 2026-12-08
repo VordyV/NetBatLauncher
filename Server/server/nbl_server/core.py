@@ -216,7 +216,7 @@ class NetBatLauncherServer:
 		await RegisterTortoise(db_url=self.__db_url, modules={'models': ['tessellock.models', 'tessellock.sadaps', 'nbl_server.models']}, timezone=self.__timezone)
 
 		# TODO: Replace with migrations at release
-		await Tortoise.generate_schemas(safe=True)
+		#await Tortoise.generate_schemas(safe=True)
 
 		self.__tsl.admin_panel.add_view(NewsAPView(self, NewsModel, icon="fa-solid fa-newspaper"))
 		self.__tsl.admin_panel.add_view(PermanentNotificationAPView(self, PermanentNotificationModel, icon="fa-solid fa-bell"))

@@ -261,6 +261,7 @@ class NewsService(Service):
 		result, _ = await self.get_page(langcode, limit=None, offset=0)
 		return result
 
+
 class GameMapService(Service):
 
 	@staticmethod
@@ -269,7 +270,7 @@ class GameMapService(Service):
 		storage, key = image.get("storage"), image.get("key")
 		return NewsImageData(storage=str(storage), key=str(key)) if storage and key else None
 
-	def _schema(self, game_map: GameMapModel, mode_sizes: list[GameMapModeSizeModel]) -> GameMapInfo:
+	def _schema(self, game_map: GameMapModel, mode_sizes: list[GameMapModeSizeModel], description: str | None = None) -> GameMapInfo:
 		modes: dict[str, list[GameMapSizeInfo]] = {}
 		for item in mode_sizes:
 			modes.setdefault(item.mode, []).append(GameMapSizeInfo(size=item.size, preview=self._preview(item.preview)))
@@ -281,22 +282,27 @@ class GameMapService(Service):
 			files=game_map.file_manifest_id is not None,
 			default=game_map.default,
 			preview=self._preview(game_map.preview),
+			description=description,
 			tags=game_map.tags or [],
 			modes=[GameMapModeInfo(mode=mode, sizes=sizes) for mode, sizes in sorted(modes.items())],
 		)
 
-	async def get_from_ident(self, game: GameModel, ident: str) -> GameMapModel:
-		game_map = await GameMapModel.get_or_none(game=game, ident=ident)
-		if not game_map: raise GameMapNotFoundSException(f"Game map '{ident}' not found in game '{game.ident}'")
+	async def get_from_ident(self, game_mod: GameModModel, ident: str) -> GameMapModel:
+		game_map = await GameMapModel.get_or_none(game_mod=game_mod, ident=ident)
+		if not game_map:
+			raise GameMapNotFoundSException(
+				f"Game map '{ident}' not found in mod '{game_mod.ident}'"
+			)
 		return game_map
 
-	async def get(self, game: GameModel, ident: str) -> GameMapInfo:
-		game_map = await self.get_from_ident(game, ident)
+	async def get(self, game_mod: GameModModel, ident: str, langcode: Language = Language.en) -> GameMapInfo:
+		game_map = await self.get_from_ident(game_mod, ident)
 		mode_sizes = await GameMapModeSizeModel.filter(game_map=game_map).order_by("mode", "size").all()
-		return self._schema(game_map, mode_sizes)
+		description = await MapDescriptionMLTextModel.get_or_none(map=game_map, lang_code=langcode)
+		return self._schema(game_map, mode_sizes, description.text if description else None)
 
-	async def get_page(self, game: GameModel, default_only: bool, limit: int | None, offset: int = 0) -> tuple[GameMapsInfo, int]:
-		query = GameMapModel.filter(game=game)
+	async def get_page(self, game_mod: GameModModel, default_only: bool, limit: int | None, offset: int = 0) -> tuple[GameMapsInfo, int]:
+		query = GameMapModel.filter(game_mod=game_mod)
 		if default_only:
 			query = query.filter(default=True)
 		maps, total = await _fetch_page(query, ("-default", "name", "id"), limit, offset)
@@ -308,15 +314,15 @@ class GameMapService(Service):
 			by_map.setdefault(item.game_map_id, []).append(item)
 		return GameMapsInfo(maps=[self._schema(item, by_map.get(item.id, [])) for item in maps]), total
 
-	async def get_all(self, game: GameModel, default_only: bool = False) -> GameMapsInfo:
-		result, _ = await self.get_page(game, default_only, limit=None, offset=0)
+	async def get_all(self, game_mod: GameModModel, default_only: bool = False) -> GameMapsInfo:
+		result, _ = await self.get_page(game_mod, default_only, limit=None, offset=0)
 		return result
 
-	async def get_default_by_game_ids(self, game_ids: list[int]) -> dict[int, list[GameMapInfo]]:
-		if not game_ids:
+	async def get_default_by_mod_ids(self, mod_ids: list[int]) -> dict[int, list[GameMapInfo]]:
+		if not mod_ids:
 			return {}
 
-		maps = await GameMapModel.filter(game_id__in=game_ids, default=True).order_by("game_id", "name", "id").all()
+		maps = await GameMapModel.filter(game_mod_id__in=mod_ids, default=True).order_by("game_mod_id", "name", "id").all()
 		if not maps:
 			return {}
 
@@ -329,8 +335,9 @@ class GameMapService(Service):
 
 		result: dict[int, list[GameMapInfo]] = {}
 		for item in maps:
-			result.setdefault(item.game_id, []).append(self._schema(item, sizes_by_map.get(item.id, [])))
+			result.setdefault(item.game_mod_id, []).append(self._schema(item, sizes_by_map.get(item.id, [])))
 		return result
+
 
 class PermanentNotificationService(Service):
 

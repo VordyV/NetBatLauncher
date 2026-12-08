@@ -1,7 +1,7 @@
 from tessellock.admin_panel_views.ap_view import APView, InlineModelView
 from starlette_admin.fields import *
 from starlette_admin import CustomView, StatWidget, RowWidget, HtmlWidget
-from .models import FileManifestModel, StorageTaskModel, FileModel, GameModModel, GameClientModel, GameMLTextModel, NewsMLTextModel, GameMapModeSizeModel, GameMapModel, PermanentNotificationModel, PermanentNotificationMLTextModel
+from .models import FileManifestModel, StorageTaskModel, FileModel, GameModModel, GameClientModel, GameMLTextModel, NewsMLTextModel, GameMapModeSizeModel, MapDescriptionMLTextModel, GameMapModel, PermanentNotificationModel, PermanentNotificationMLTextModel
 from tessellock.models import AccountModel
 from starlette_admin.storage import LocalStorage
 from starlette.exceptions import HTTPException
@@ -537,6 +537,17 @@ class TagsField(TextAreaField):
 
 class GameMapAPView(FileUploadAPView):
 
+	class MapDescriptionMLTextInline(InlineModelView):
+
+		model = MapDescriptionMLTextModel
+		fk_attr = "map"
+		fields = [
+			EnumField("lang_code", enum=Language, label="Language", required=True),
+			TinyMCEEditorField("text", label="Text", version_tinymce="6.4", toolbar="undo redo | formatselect | bold italic backcolor forecolor fontsize | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | removeformat | link unlink", extra_options={"plugins": ["link", "lists", "autolink"], "default_link_target": "_blank", "link_assume_external_targets": True})
+		]
+		extra = 0
+		menu_label = "Texts"
+
 	class ModeSizesInline(InlineModelView):
 		model = GameMapModeSizeModel
 		key = "game-map-mode-sizes"
@@ -568,7 +579,7 @@ class GameMapAPView(FileUploadAPView):
 		return manifest.ident if manifest else ""
 
 	fields = [
-		HasOne("game", key="game-model"),
+		HasOne("game_mod", key="game-mod-model"),
 		StringField("ident", label="ID", required=True, copy_to_clipboard=True),
 		StringField("name", label="Name", required=True, copy_to_clipboard=True),
 		StringField("author", label="Author", required=True),
@@ -583,7 +594,7 @@ class GameMapAPView(FileUploadAPView):
 		ProgressFileField("file", label="Map files", accept=".zip", max_size=_MAX_ARCHIVE_SIZE, extra={"nbl_upload_scope": "gamemaps"}, exclude_from_list=True, exclude_from_detail=True),
 	]
 
-	inlines = [ModeSizesInline]
+	inlines = [ModeSizesInline, MapDescriptionMLTextInline]
 
 
 class PermanentNotificationAPView(APView):

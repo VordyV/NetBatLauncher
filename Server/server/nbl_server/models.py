@@ -123,6 +123,8 @@ class GameModModel(Model):
 	class Meta:
 		table=f"{_PREFIX_MODEL}_game_mod"
 
+	def __admin_repr__(self, request) -> str: return f"{self.name}"
+
 class ManifestFileDownloadSession(Model):
 	id = fields.IntField(primary_key=True)
 	ident = fields.UUIDField(unique=True, default=uuid.uuid4, index=True)
@@ -162,7 +164,7 @@ class NewsMLTextModel(MultiLangText):
 class GameMapModel(Model):
 	id = fields.IntField(primary_key=True)
 	ident = fields.CharField(max_length=64, index=True)
-	game = fields.ForeignKeyField("models.GameModel", on_delete=fields.CASCADE)
+	game_mod = fields.ForeignKeyField("models.GameModModel", on_delete=fields.CASCADE, related_name="maps", null=True)
 	name = fields.CharField(max_length=128)
 	author = fields.CharField(max_length=128)
 	version = fields.CharField(max_length=16)
@@ -176,7 +178,7 @@ class GameMapModel(Model):
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_game_map"
-		unique_together = (("game", "ident"),)
+		unique_together = (("game_mod", "ident"),)
 
 	def __admin_repr__(self, request) -> str: return self.name
 

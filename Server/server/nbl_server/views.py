@@ -27,25 +27,25 @@ async def ctx(request: Request) -> Context:
 	return Context(request)
 
 
-async def game(ctx: "CtxField", gameid: "GameIdField") -> GameModel:
+async def game(ctx: CtxField, gameid: GameIdField) -> GameModel:
 	return await ctx.core.game_service.get_from_ident(gameid)
 
 
-async def game_client(ctx: "CtxField", game: "GameField", clientid: "GameClientIdField") -> GameClientModel:
+async def game_client(ctx: CtxField, game: GameField, clientid: GameClientIdField) -> GameClientModel:
 	return await ctx.core.game_client_service.get_from_ident(game, clientid)
 
 
-async def game_client_opt(ctx: "CtxField", game: "GameField", clientid: "GameClientIdField | None" = None) -> GameClientModel | GameModel:
+async def game_client_opt(ctx: CtxField, game: GameField, clientid: GameClientIdField | None = None) -> GameClientModel | GameModel:
 	if clientid is None: return game
 	return await ctx.core.game_client_service.get_from_ident(game, clientid)
 
 
-async def game_mod(ctx: "CtxField", game: "GameField", modid: "GameModIdField") -> GameModModel:
+async def game_mod(ctx: CtxField, game: GameField, modid: GameModIdField) -> GameModModel:
 	return await ctx.core.game_mod_service.get_from_ident(game, modid)
 
 
-async def game_map(ctx: "CtxField",game: "GameField",mapid: GameMapIdField) -> GameMapModel:
-	return await ctx.core.game_map_service.get_from_ident(game, mapid)
+async def game_map(ctx: CtxField, game_mod: GameModField, mapid: GameMapIdField) -> GameMapModel:
+	return await ctx.core.game_map_service.get_from_ident(game_mod, mapid)
 
 
 CtxField = Annotated[Context, Depends(ctx)]
@@ -226,20 +226,20 @@ async def news_read(ctx: CtxField, langcode: Language = Language.en, limit: Page
 	return [NewsResponse(id=item.id, title=item.title, text=item.text, account_name=item.account_name, created_at=item.created_at, modified=item.modified, image=str(ctx.request.url_for("admin:file", storage=item.image.storage, path=item.image.key)) if item.image else None) for item in news]
 
 
-@router.get("/games/maps", description="Get the list of maps for a game")
-async def games_maps(ctx: CtxField, game: GameField, default_only: bool = False, limit: PageLimitField = 50, offset: PageOffsetField = 0) -> GameMaps:
-	maps, total = await ctx.core.game_map_service.get_page(game, default_only, limit, offset)
+@router.get("/games/maps", description="Get the list of maps for a game mod (requires gameid and modid)")
+async def games_maps(ctx: CtxField, game_mod: GameModField, default_only: bool = False, limit: PageLimitField = 50, offset: PageOffsetField = 0) -> GameMaps:
+	maps, total = await ctx.core.game_map_service.get_page(game_mod, default_only, limit, offset)
 	return GameMaps(maps=[build_game_map_response(ctx.request, item) for item in maps.maps])
 
 
-@router.get("/games/map", description="Get game map information")
-async def games_map_read(ctx: CtxField, game: GameField, game_map: GameMapField) -> GameMap:
-	item = await ctx.core.game_map_service.get(game, game_map.ident)
+@router.get("/games/map", description="Get game map information (requires gameid, modid and mapid)")
+async def games_map_read(ctx: CtxField, game_mod: GameModField, game_map: GameMapField, langcode: Language = Language.en) -> GameMap:
+	item = await ctx.core.game_map_service.get(game_mod, game_map.ident, langcode)
 	return build_game_map_response(ctx.request, item)
 
 
-@router.get("/games/maps/files/manifest", description="Get the list of game map files and links to download them")
-async def games_maps_files_manifest(ctx: CtxField, game: GameField, game_map: GameMapField) -> ResponseGameFilesManifest:
+@router.get("/games/maps/files/manifest", description="Get the files and download links for a map belonging to a game mod")
+async def games_maps_files_manifest(ctx: CtxField, game_mod: GameModField, game_map: GameMapField) -> ResponseGameFilesManifest:
 	manifest = await ctx.core.file_manifest_service.get_for_map(game_map)
 	if not manifest: raise HTTPException(status_code=404, detail="Game map files manifest does not exist")
 	files, size = await ctx.core.file_manifest_service.get_files(manifest)

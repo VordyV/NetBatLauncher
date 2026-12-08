@@ -124,6 +124,7 @@ class GameMapInfo(BaseModel):
 	files: bool
 	default: bool
 	preview: NewsImageData | None = None
+	description: str | None = None
 	tags: list[str] = []
 	modes: list[GameMapModeInfo] = []
 
@@ -146,6 +147,7 @@ class GameMap(BaseModel):
 	files: bool
 	default: bool
 	preview: str | None = None
+	description: str | None = None
 	tags: list[str] = []
 	modes: list[GameMapMode] = []
 
