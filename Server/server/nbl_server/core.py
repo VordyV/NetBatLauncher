@@ -5,7 +5,14 @@ from contextlib import asynccontextmanager
 from fastapi.responses import JSONResponse
 from tortoise import Tortoise
 from .views import router
-from .services import *
+from .services import (
+	FileManifestService, FileService, GameClientService, GameDisclaimerService,
+	GameMapModeSizeService, GameMapService, GameModService, GameServerService,
+	GameService, ManifestDownloadSessionService, NewsService,
+	PermanentNotificationService, StorageTaskService,
+)
+from .service_exceptions import GameServerAddressPortDuplSException, NotFoundSException, ServiceException
+from .schemes import GameServers
 from .models import *
 from .admin_panel_views import GameAPView, FileManifestAPView, StorageTaskAPView, FileAPView, GameModAPView, GameClientAPView, GameServerAPView, NewsAPView, GameMapAPView, PermanentNotificationAPView
 from .storage import LocalStorage, Storage
@@ -21,6 +28,7 @@ from .resumable_uploads import ResumableUploadManager, register_resumable_upload
 import os
 import nbl_server
 import ipaddress
+
 
 class NetBatLauncherServer:
 
@@ -42,10 +50,11 @@ class NetBatLauncherServer:
 		self.__news_service = NewsService(self)
 		self.__file_service = FileService(self)
 		self.__game_map_service = GameMapService(self)
+		self.__game_map_mode_size_service = GameMapModeSizeService(self)
 		self.__permanent_notification_service = PermanentNotificationService(self)
 		self.__resumable_uploads = ResumableUploadManager(Path(os.getenv("STORAGE_DIR")).expanduser().resolve())
 		self.__task_scheduler = AsyncIOScheduler()
-		self.__player_count: dict[str, int] = {}
+		self.__player_count: dict[tuple[str, str], int] = {}
 		self.__status: ServerStatus = ServerStatus.ok
 		self.__storages = {
 			"local": LocalStorage
@@ -144,10 +153,13 @@ class NetBatLauncherServer:
 	def file_service(self) -> FileService: return self.__file_service
 
 	@property
-	def player_count(self) -> dict[str, int]: return self.__player_count
+	def player_count(self) -> dict[tuple[str, str], int]: return self.__player_count
 
 	@property
 	def game_map_service(self) -> GameMapService: return self.__game_map_service
+
+	@property
+	def game_map_mode_size_service(self) -> GameMapModeSizeService: return self.__game_map_mode_size_service
 
 	@property
 	def permanent_notification_service(self) -> PermanentNotificationService: return self.__permanent_notification_service
@@ -163,37 +175,53 @@ class NetBatLauncherServer:
 		return Response(status_code=404)
 
 	async def _on_task_gss(self):
-		clients = await self.game_client_service.get_all(None)
-		for client in clients.clients:
-			if not client.ms_address or not client.ms_enckey: continue
+		clients = await self.game_client_service.get_all_for_monitoring()
+		for client in clients:
+			if not client.master_server_address or not client.master_server_enctypex_key:
+				continue
 			try:
-				data = await GameServerScanner.get_server_list(host=client.ms_address, port=28910, key=client.ms_enckey, timeout=5.0)
-				if not data: continue
+				data = await GameServerScanner.get_server_list(
+					host=client.master_server_address,
+					port=28910,
+					key=client.master_server_enctypex_key,
+					timeout=5.0,
+				)
+				if not data:
+					continue
 				for serv in data["servers"]:
-
 					ip = serv.get("ip")
 					port = serv.get("port")
-
 					if not ip or not self._is_allowed_game_server_ip(ip):
 						continue
-
 					if not isinstance(port, int) or not 1 <= port <= 65535:
 						continue
-
 					try:
-						await self.game_server_service.add(client_id=client.ident, address=ip, query_port=port, name=serv.get("data", {}).get("hostname", ""))
+						await self.game_server_service.create_for_client(
+							game_ident=client.game_ident,
+							client_ident=client.ident,
+							address=ip,
+							query_port=port,
+							name=serv.get("data", {}).get("hostname", ""),
+						)
 					except GameServerAddressPortDuplSException:
 						continue
-					except Exception as e:
-						pass
-			except Exception as e:
+					except Exception:
+						continue
+			except Exception:
 				continue
 
 	async def _on_task_player_count(self):
-		for client in await GameClientModel.filter().all():
+		clients = await self.game_client_service.get_all_for_monitoring()
+		servers_by_game: dict[str, GameServers] = {}
+		for game_ident in {client.game_ident for client in clients}:
+			servers_by_game[game_ident] = await self.game_server_service.get_all(game_ident)
 
+		for client in clients:
 			num = 0
-			for server in await GameServerModel.filter(client=client).all():
+			servers = servers_by_game[client.game_ident].servers
+			for server in servers:
+				if server.clientid != client.ident:
+					continue
 				try:
 					gs3 = Battlefield2(host=server.address, port=server.query_port, timeout=3.0)
 					data = await gs3.get_status()
@@ -202,8 +230,7 @@ class NetBatLauncherServer:
 					continue
 				except Exception as e:
 					print(4, e)
-
-			self.__player_count[client.ident] = num
+			self.__player_count[(client.game_ident, client.ident)] = num
 
 	async def _service_exception_handler(self, request: Request, exc: ServiceException) -> JSONResponse:
 		status_code = 404 if isinstance(exc, NotFoundSException) else 400

@@ -1,23 +1,38 @@
-from .models import *
-from .schemes import *
-from .language import Language
-from .service_exceptions import *
-from ipaddress import IPv4Address
 from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+from uuid import UUID
 from zoneinfo import ZoneInfo
-from .service import Service
-import asyncio
-import bcrypt
-import datetime
 import os
 import uuid
+from .language import Language
+from .models import (
+	FileManifestModel, FileModel, GameClientModel, GameMapModeSizeModel,
+	GameMapModel, GameMLTextModel, GameModModel, GameModel, GameServerModel,
+	ManifestFileDownloadSession, MapDescriptionMLTextModel, NewsMLTextModel,
+	NewsModel, PermanentNotificationMLTextModel, PermanentNotificationModel,
+	StorageTaskModel,
+)
+from .schemes import (
+	FileDownloadData, Game, GameClient, GameClients, GameDisclaimer,
+	GameMapInfo, GameMapModeInfo, GameMapSizeInfo, GameMapsInfo, GameMod,
+	GameMods, GameServerData, GameServers, Games, ManifestFileData,
+	ManifestTask, NewsData, NewsImageData, PermanentNotificationResponse,
+)
+from .service import ModelService
+from .service_exceptions import (
+	GameClientNotFoundSException, GameMapNotFoundSException,
+	GameModNotFoundSException, GameNotFoundSException,
+	GameServerAddressPortDuplSException, ManifestNotFoundSException,
+	ModelIdentAmbiguousSException,
+)
+from .storage_task_status import StorageTaskStatus
 
 
-def now():
-	return datetime.datetime.now(ZoneInfo(os.getenv("TIMEZONE", "Europe/Moscow")))
+def _now() -> datetime:
+	return datetime.now(ZoneInfo(os.getenv("TIMEZONE", "Europe/Moscow")))
 
-
-async def _fetch_page(query, order_by: tuple[str, ...], limit: int | None, offset: int):
+async def _fetch_page(query: Any, order_by: tuple[str, ...], limit: int | None, offset: int) -> tuple[list[Any], int]:
 	total = await query.count()
 	query = query.order_by(*order_by)
 	if offset:
@@ -26,38 +41,85 @@ async def _fetch_page(query, order_by: tuple[str, ...], limit: int | None, offse
 		query = query.limit(limit)
 	return await query.all(), total
 
-@dataclass
-class Account:
-	name: str
-	permissions: list[str]
-	operator: bool
-	session_id: int
+
+@dataclass(frozen=True)
+class ManifestInfo:
+	id: int
+	ident: str
+	files: list[ManifestFileData]
+	size: int
 
 
-class GameService(Service):
+@dataclass(frozen=True)
+class GameClientMonitoringInfo:
+	game_ident: str
+	ident: str
+	master_server_address: str | None
+	master_server_enctypex_key: str | None
 
-	async def get_from_ident(self, ident: str) -> GameModel:
-		game = await GameModel.get_or_none(ident=ident)
-		if not game: raise GameNotFoundSException(f"Game '{ident}' not found")
-		return game
 
-	def _schema(self, game: GameModel, default_mod: GameModModel | None = None, reference_client: GameClientModel | None = None, default_maps: list[GameMapInfo] | None = None) -> Game:
-		return Game(ident=game.ident, name=game.name, short_name=game.short_name, files=game.file_manifest_id is not None, default_mod_id=default_mod.ident if default_mod else None, reference_client_id=reference_client.ident if reference_client else None, default_maps=[map.mapid for map in default_maps] if default_maps else None)
+class GameService(ModelService[GameModel]):
+	model = GameModel
+	not_found_exception = GameNotFoundSException
+
+	def _schema(self, ident: str, name: str, short_name: str, file_manifest_id: int | None,
+		default_mod_ident: str | None = None, reference_client_ident: str | None = None,
+		default_maps: list[GameMapInfo] | None = None) -> Game:
+		return Game(
+			ident=ident,
+			name=name,
+			short_name=short_name,
+			files=file_manifest_id is not None,
+			default_mod_id=default_mod_ident,
+			reference_client_id=reference_client_ident,
+			default_maps=[item.mapid for item in default_maps] if default_maps else None,
+		)
 
 	async def get(self, ident: str) -> Game:
-		game = await self.get_from_ident(ident)
-		default_mod = await GameModModel.get_or_none(game=game, default=True)
-		reference_client = await GameClientModel.get_or_none(game=game, reference=True)
-		default_maps = await self.core.game_map_service.get_default_by_mod_ids([game.id])
-		return self._schema(game, default_mod, reference_client, default_maps.get(game.id, []))
+		game = await self.get_by_ident(ident)
+		default_mods = await GameModModel.filter(game_id=game.id, default=True).limit(2).all()
+		reference_clients = await GameClientModel.filter(game_id=game.id, reference=True).limit(2).all()
+		if len(default_mods) > 1 or len(reference_clients) > 1:
+			raise ModelIdentAmbiguousSException(f"Game '{ident}' has multiple default mods or reference clients")
+		default_mod = default_mods[0] if default_mods else None
+		reference_client = reference_clients[0] if reference_clients else None
+		default_maps = {}
+		if default_mod:
+			default_maps = await self.core.game_map_service.get_default_by_mod_ids([default_mod.id])
+		return self._schema(
+			game.ident, game.name, game.short_name, game.file_manifest_id,
+			default_mod.ident if default_mod else None,
+			reference_client.ident if reference_client else None,
+			default_maps.get(default_mod.id) if default_mod else None,
+		)
 
 	async def get_all(self) -> Games:
-		games = await GameModel.all()
-		default_mods = await GameModModel.filter(default=True).all()
-		reference_clients = await GameClientModel.filter(reference=True).all()
-		mods_by_game = {mod.game_id: mod for mod in default_mods}
-		clients_by_game = {client.game_id: client for client in reference_clients}
-		return Games(games=[self._schema(game, mods_by_game.get(game.id), clients_by_game.get(game.id)) for game in games])
+		games = await GameModel.all().order_by("name", "id")
+		if not games:
+			return Games(games=[])
+		game_ids = [item.id for item in games]
+		default_mods = await GameModModel.filter(game_id__in=game_ids, default=True).all()
+		reference_clients = await GameClientModel.filter(game_id__in=game_ids, reference=True).all()
+		mods_by_game = {}
+		clients_by_game = {}
+		for item in default_mods:
+			if item.game_id in mods_by_game:
+				raise ModelIdentAmbiguousSException(f"Game id {item.game_id} has multiple default mods")
+			mods_by_game[item.game_id] = item
+		for item in reference_clients:
+			if item.game_id in clients_by_game:
+				raise ModelIdentAmbiguousSException(f"Game id {item.game_id} has multiple reference clients")
+			clients_by_game[item.game_id] = item
+		maps_by_mod = await self.core.game_map_service.get_default_by_mod_ids([item.id for item in default_mods])
+		return Games(games=[
+			self._schema(
+				game.ident, game.name, game.short_name, game.file_manifest_id,
+				mods_by_game[game.id].ident if game.id in mods_by_game else None,
+				clients_by_game[game.id].ident if game.id in clients_by_game else None,
+				maps_by_mod.get(mods_by_game[game.id].id) if game.id in mods_by_game else None,
+			)
+			for game in games
+		])
 
 	async def get_page(self, limit: int | None, offset: int = 0) -> tuple[Games, int]:
 		games, total = await _fetch_page(GameModel.all(), ("name", "id"), limit, offset)
@@ -66,66 +128,205 @@ class GameService(Service):
 		game_ids = [game.id for game in games]
 		default_mods = await GameModModel.filter(game_id__in=game_ids, default=True).all()
 		reference_clients = await GameClientModel.filter(game_id__in=game_ids, reference=True).all()
-		default_maps = await self.core.game_map_service.get_default_by_mod_ids(game_ids)
-		mods_by_game = {mod.game_id: mod for mod in default_mods}
-		clients_by_game = {client.game_id: client for client in reference_clients}
-		return Games(games=[self._schema(game, mods_by_game.get(game.id), clients_by_game.get(game.id), default_maps.get(game.id)) for game in games]), total
+		mods_by_game = {}
+		clients_by_game = {}
+		for item in default_mods:
+			if item.game_id in mods_by_game:
+				raise ModelIdentAmbiguousSException(f"Game id {item.game_id} has multiple default mods")
+			mods_by_game[item.game_id] = item
+		for item in reference_clients:
+			if item.game_id in clients_by_game:
+				raise ModelIdentAmbiguousSException(f"Game id {item.game_id} has multiple reference clients")
+			clients_by_game[item.game_id] = item
+		maps_by_mod = await self.core.game_map_service.get_default_by_mod_ids([item.id for item in default_mods])
+		return Games(games=[
+			self._schema(
+				game.ident, game.name, game.short_name, game.file_manifest_id,
+				mods_by_game[game.id].ident if game.id in mods_by_game else None,
+				clients_by_game[game.id].ident if game.id in clients_by_game else None,
+				maps_by_mod.get(mods_by_game[game.id].id) if game.id in mods_by_game else None,
+			)
+			for game in games
+		]), total
 
 
-class GameClientService(Service):
+class GameClientService(ModelService[GameClientModel]):
+	model = GameClientModel
+	not_found_exception = GameClientNotFoundSException
 
-	async def get_from_ident(self, game: GameModel, ident: str) -> GameClientModel:
-		client = await GameClientModel.get_or_none(game=game, ident=ident)
-		if not client: raise GameClientNotFoundSException(f"Game client '{ident}' not found in game '{game.ident}'")
-		return client
+	async def get_by_game_ident(self, game_ident: str, client_ident: str) -> GameClientModel:
+		return await self.get_by_ident(client_ident, game__ident=game_ident)
 
-	def _schema(self, client: GameClientModel) -> GameClient:
-		return GameClient(ident=client.ident, name=client.name, short_name=client.short_name, files=client.file_manifest_id is not None, reference=client.reference, ms_address=client.master_server_address, ms_enckey=client.master_server_enctypex_key)
-
-	async def get(self, game: GameModel, ident: str) -> GameClient:
-		return self._schema(await self.get_from_ident(game, ident))
-
-	async def get_page(self, game: GameModel | None, limit: int | None, offset: int = 0) -> tuple[GameClients, int]:
-		query = GameClientModel.filter(game=game) if game else GameClientModel.all()
-		clients, total = await _fetch_page(query, ("name", "id"), limit, offset)
-		return GameClients(clients=[self._schema(client) for client in clients], gameid=game.ident if game else None), total
-
-	async def get_all(self, game: GameModel | None = None) -> GameClients:
-		result, _ = await self.get_page(game, limit=None, offset=0)
-		return result
-
-
-class GameModService(Service):
-
-	async def get_from_ident(self, game: GameModel, ident: str) -> GameModModel:
-		mod = await GameModModel.get_or_none(game=game, ident=ident)
-		if not mod: raise GameModNotFoundSException(f"Game mod '{ident}' not found in game '{game.ident}'")
-		return mod
-
-	def _schema(self, mod: GameModModel) -> GameMod:
-		return GameMod(modid=mod.ident, name=mod.name, version=mod.version, developer=mod.developer, files=mod.file_manifest_id is not None, default=mod.default)
-
-	async def get(self, game: GameModel, ident: str) -> GameMod:
-		return self._schema(await self.get_from_ident(game, ident))
-
-	async def get_page(self, game: GameModel, limit: int | None, offset: int = 0) -> tuple[GameMods, int]:
-		mods, total = await _fetch_page(
-			GameModModel.filter(game=game), ("-default", "name", "id"), limit, offset
+	def _schema(self, ident: str, name: str, short_name: str, file_manifest_id: int | None,
+		reference: bool, master_server_address: str | None,
+		master_server_enctypex_key: str | None) -> GameClient:
+		return GameClient(
+			ident=ident,
+			name=name,
+			short_name=short_name,
+			files=file_manifest_id is not None,
+			reference=reference,
+			ms_address=master_server_address,
+			ms_enckey=master_server_enctypex_key,
 		)
-		return GameMods(mods=[self._schema(mod) for mod in mods]), total
 
-	async def get_all(self, game: GameModel) -> GameMods:
-		result, _ = await self.get_page(game, limit=None, offset=0)
+	async def get(self, game_ident: str, client_ident: str) -> GameClient:
+		item = await self.get_by_game_ident(game_ident, client_ident)
+		return self._schema(
+			item.ident, item.name, item.short_name, item.file_manifest_id, item.reference,
+			item.master_server_address, item.master_server_enctypex_key,
+		)
+
+	async def create_for_game(self, game_ident: str, ident: str, name: str, short_name: str,
+		reference: bool = False, master_server_address: str | None = None,
+		master_server_enctypex_key: str | None = None, file_manifest_id: int | None = None) -> GameClientModel:
+		game = await self.core.game_service.get_by_ident(game_ident)
+		client = await self.create(
+			game_id=game.id,
+			ident=ident,
+			name=name,
+			short_name=short_name,
+			reference=False,
+			master_server_address=master_server_address,
+			master_server_enctypex_key=master_server_enctypex_key,
+			file_manifest_id=file_manifest_id,
+		)
+		return await self.set_reference(game_ident, ident) if reference else client
+
+	async def update_for_game(self, game_ident: str, client_ident: str, **values: Any) -> GameClientModel:
+		client = await self.get_by_game_ident(game_ident, client_ident)
+		return await self.update_by_id(client.id, **values)
+
+	async def delete_for_game(self, game_ident: str, client_ident: str) -> bool:
+		client = await self.get_by_game_ident(game_ident, client_ident)
+		return await self.delete_by_id(client.id)
+
+	async def set_reference(self, game_ident: str, client_ident: str, reference: bool = True) -> GameClientModel:
+		client = await self.get_by_game_ident(game_ident, client_ident)
+		if reference:
+			await GameClientModel.filter(game_id=client.game_id).update(reference=False)
+		return await self.update_by_id(client.id, reference=reference)
+
+	async def get_page(self, limit: int | None, offset: int = 0, game_ident: str | None = None) -> tuple[GameClients, int]:
+		if game_ident is None:
+			query = GameClientModel.all()
+		else:
+			game = await self.core.game_service.get_by_ident(game_ident)
+			query = GameClientModel.filter(game_id=game.id)
+		clients, total = await _fetch_page(query, ("name", "id"), limit, offset)
+		return GameClients(
+			gameid=game_ident,
+			clients=[
+				self._schema(
+					item.ident, item.name, item.short_name, item.file_manifest_id, item.reference,
+					item.master_server_address, item.master_server_enctypex_key,
+				)
+				for item in clients
+			],
+		), total
+
+	async def get_all(self, game_ident: str | None = None) -> GameClients:
+		result, _ = await self.get_page(limit=None, offset=0, game_ident=game_ident)
+		return result
+
+	async def get_all_for_monitoring(self) -> list[GameClientMonitoringInfo]:
+		clients = await GameClientModel.all().select_related("game").order_by("game_id", "id")
+		return [
+			GameClientMonitoringInfo(
+				game_ident=item.game.ident,
+				ident=item.ident,
+				master_server_address=item.master_server_address,
+				master_server_enctypex_key=item.master_server_enctypex_key,
+			)
+			for item in clients
+		]
+
+
+class GameModService(ModelService[GameModModel]):
+	model = GameModModel
+	not_found_exception = GameModNotFoundSException
+
+	async def get_by_game_ident(self, game_ident: str, mod_ident: str) -> GameModModel:
+		return await self.get_by_ident(mod_ident, game__ident=game_ident)
+
+	def _schema(self, ident: str, name: str, version: str, developer: str, file_manifest_id: int | None, default: bool) -> GameMod:
+		return GameMod(
+			modid=ident,
+			name=name,
+			version=version,
+			developer=developer,
+			files=file_manifest_id is not None,
+			default=default,
+		)
+
+	async def get(self, game_ident: str, mod_ident: str) -> GameMod:
+		item = await self.get_by_game_ident(game_ident, mod_ident)
+		return self._schema(item.ident, item.name, item.version, item.developer, item.file_manifest_id, item.default)
+
+	async def create_for_game(self, game_ident: str, ident: str, name: str, version: str,
+		developer: str, default: bool = False, file_manifest_id: int | None = None) -> GameModModel:
+		game = await self.core.game_service.get_by_ident(game_ident)
+		mod = await self.create(
+			game_id=game.id,
+			ident=ident,
+			name=name,
+			version=version,
+			developer=developer,
+			default=False,
+			file_manifest_id=file_manifest_id,
+		)
+		return await self.set_default(game_ident, ident) if default else mod
+
+	async def update_for_game(self, game_ident: str, mod_ident: str, **values: Any) -> GameModModel:
+		mod = await self.get_by_game_ident(game_ident, mod_ident)
+		return await self.update_by_id(mod.id, **values)
+
+	async def delete_for_game(self, game_ident: str, mod_ident: str) -> bool:
+		mod = await self.get_by_game_ident(game_ident, mod_ident)
+		return await self.delete_by_id(mod.id)
+
+	async def set_default(self, game_ident: str, mod_ident: str, default: bool = True) -> GameModModel:
+		mod = await self.get_by_game_ident(game_ident, mod_ident)
+		if default:
+			await GameModModel.filter(game_id=mod.game_id).update(default=False)
+		return await self.update_by_id(mod.id, default=default)
+
+	async def get_page(self, game_ident: str, limit: int | None, offset: int = 0) -> tuple[GameMods, int]:
+		game = await self.core.game_service.get_by_ident(game_ident)
+		mods, total = await _fetch_page(
+			GameModModel.filter(game_id=game.id), ("-default", "name", "id"), limit, offset
+		)
+		return GameMods(mods=[
+			self._schema(item.ident, item.name, item.version, item.developer, item.file_manifest_id, item.default)
+			for item in mods
+		]), total
+
+	async def get_all(self, game_ident: str) -> GameMods:
+		result, _ = await self.get_page(game_ident, limit=None, offset=0)
 		return result
 
 
-class GameServerService(Service):
+class GameServerService(ModelService[GameServerModel]):
+	model = GameServerModel
 
-	def _schema(self, server: GameServerModel, client: GameClientModel) -> GameServerData:
-		return GameServerData(address=server.address, query_port=server.query_port, name=server.name, clientid=client.ident)
+	def _schema(self, address: str, query_port: int, name: str | None, client_ident: str) -> GameServerData:
+		return GameServerData(address=address, query_port=query_port, name=name, clientid=client_ident)
 
-	async def get_page(self, target: GameModel | GameClientModel, limit: int | None, offset: int = 0) -> tuple[GameServers, int]:
-		query = GameServerModel.filter(client__game=target) if isinstance(target, GameModel) else GameServerModel.filter(client=target)
+	async def get_by_client_ident(self, game_ident: str, client_ident: str, server_ident: str) -> GameServerModel:
+		return await self.get_by_ident(
+			server_ident,
+			client__game__ident=game_ident,
+			client__ident=client_ident,
+		)
+
+	def _query(self, game_ident: str, client_ident: str | None = None) -> Any:
+		query = GameServerModel.filter(client__game__ident=game_ident)
+		if client_ident is not None:
+			query = query.filter(client__ident=client_ident)
+		return query
+
+	async def get_page(self, game_ident: str, limit: int | None, offset: int = 0, client_ident: str | None = None) -> tuple[GameServers, int]:
+		query = self._query(game_ident, client_ident)
 		total = await query.count()
 		query = query.select_related("client").order_by("name", "address", "query_port", "id")
 		if offset:
@@ -133,95 +334,122 @@ class GameServerService(Service):
 		if limit is not None:
 			query = query.limit(limit)
 		servers = await query.all()
-		return GameServers(servers=[self._schema(server, server.client) for server in servers]), total
+		return GameServers(servers=[self._schema(item.address, item.query_port, item.name, item.client.ident) for item in servers]), total
 
-	async def get_all(self, target: GameModel | GameClientModel) -> GameServers:
-		clients = await GameClientModel.filter(game=target).all() if isinstance(target, GameModel) else [target]
-		servers = []
-		for client in clients:
-			servers.extend(self._schema(server, client) for server in await GameServerModel.filter(client=client).all())
-		return GameServers(servers=servers)
+	async def get_all(self, game_ident: str, client_ident: str | None = None) -> GameServers:
+		servers = await self._query(game_ident, client_ident).select_related("client").order_by("name", "address", "query_port", "id").all()
+		return GameServers(servers=[self._schema(item.address, item.query_port, item.name, item.client.ident) for item in servers])
 
-	async def add(self, client_id: int | str, address: str, query_port: int, name: str) -> GameServerData:
-		if isinstance(client_id, int):
-			client = await GameClientModel.get_or_none(id=client_id)
-		else:
-			clients = await GameClientModel.filter(ident=client_id).all()
+	async def create_for_client(self, game_ident: str, client_ident: str, address: str, query_port: int, name: str) -> GameServerModel:
+		client = await self.core.game_client_service.get_by_game_ident(game_ident, client_ident)
+		if await GameServerModel.filter(client_id=client.id, address=address, query_port=query_port).exists():
+			raise GameServerAddressPortDuplSException(
+				f"Game server '{address}:{query_port}' already exists for client '{client_ident}'"
+			)
+		server = await self.create(
+			ident=uuid.uuid4().hex,
+			client_id=client.id,
+			address=address,
+			query_port=query_port,
+			name=name,
+		)
+		return server
 
-			if len(clients) > 1:
-				raise GameClientIdentAmbiguousSException(f"Game client ident '{client_id}' is not unique; use its database ID instead")
+	async def update_for_client(self, game_ident: str, client_ident: str, server_ident: str, **values: Any) -> GameServerModel:
+		server = await self.get_by_client_ident(game_ident, client_ident, server_ident)
+		return await self.update_by_id(server.id, **values)
 
-			client = clients[0] if clients else None
-
-		if not client: raise GameClientNotFoundSException(f"Game client '{client_id}' not found")
-
-		if await GameServerModel.filter(client=client, address=address, query_port=query_port).exists():
-			raise GameServerAddressPortDuplSException(f"Game server '{address}:{query_port}' already exists for client '{client.ident}'")
-
-		#if await GameServerModel.filter(client=client, name=name).exists():
-		#	raise GameServerNameDuplSException(f"Game server '{name}' already exists for client '{client.ident}'")
-
-		server = await GameServerModel.create(ident=uuid.uuid4().hex, client=client, address=address, query_port=query_port, name=name)
-		return self._schema(server, client)
+	async def delete_for_client(self, game_ident: str, client_ident: str, server_ident: str) -> bool:
+		server = await self.get_by_client_ident(game_ident, client_ident, server_ident)
+		return await self.delete_by_id(server.id)
 
 
-class FileManifestService(Service):
+class FileManifestService(ModelService[FileManifestModel]):
+	model = FileManifestModel
+	not_found_exception = ManifestNotFoundSException
 
-	async def get_from_id(self, ident: int) -> FileManifestModel:
-		manifest = await FileManifestModel.get_or_none(id=ident)
-		if not manifest: raise ManifestNotFoundSException(f"Manifest '{ident}' not found")
-		return manifest
-
-	async def get_files(self, manifest: FileManifestModel) -> tuple[list[ManifestFileData], int]:
+	async def _get_files(self, manifest_id: int) -> tuple[list[ManifestFileData], int]:
 		files, size = [], 0
-		for file in await FileModel.filter(manifest=manifest).all():
-			size += file.size
-			files.append(ManifestFileData(ident=file.ident, checksum_sha256=file.checksum_sha256, path=file.local_path or "", size=file.size))
+		for item in await FileModel.filter(manifest_id=manifest_id).order_by("id").all():
+			size += item.size
+			files.append(ManifestFileData(
+				ident=item.ident,
+				checksum_sha256=item.checksum_sha256,
+				path=item.local_path or "",
+				size=item.size,
+			))
 		return files, size
 
-	async def get_for_game(self, game: GameModel) -> FileManifestModel | None:
-		return await self.get_from_id(game.file_manifest_id) if game.file_manifest_id is not None else None
+	async def get_files(self, manifest_id: int) -> tuple[list[ManifestFileData], int]:
+		await self.get_by_id(manifest_id)
+		return await self._get_files(manifest_id)
 
-	async def get_for_client(self, client: GameClientModel) -> FileManifestModel | None:
-		return await self.get_from_id(client.file_manifest_id) if client.file_manifest_id is not None else None
+	async def _get_manifest_info(self, manifest_id: int) -> ManifestInfo:
+		manifest = await self.get_by_id(manifest_id)
+		files, size = await self._get_files(manifest_id)
+		return ManifestInfo(id=manifest.id, ident=manifest.ident, files=files, size=size)
 
-	async def get_for_mod(self, mod: GameModModel) -> FileManifestModel | None:
-		return await self.get_from_id(mod.file_manifest_id) if mod.file_manifest_id is not None else None
+	async def get_for_game(self, game_ident: str) -> ManifestInfo | None:
+		game = await self.core.game_service.get_by_ident(game_ident)
+		return await self._get_manifest_info(game.file_manifest_id) if game.file_manifest_id is not None else None
 
-	async def get_for_map(self, game_map: GameMapModel) -> FileManifestModel | None:
-		return await self.get_from_id(game_map.file_manifest_id) if game_map.file_manifest_id is not None else None
+	async def get_for_client(self, game_ident: str, client_ident: str) -> ManifestInfo | None:
+		client = await self.core.game_client_service.get_by_game_ident(game_ident, client_ident)
+		manifest_id = client.file_manifest_id
+		return await self._get_manifest_info(manifest_id) if manifest_id is not None else None
+
+	async def get_for_mod(self, game_ident: str, mod_ident: str) -> ManifestInfo | None:
+		mod = await self.core.game_mod_service.get_by_game_ident(game_ident, mod_ident)
+		manifest_id = mod.file_manifest_id
+		return await self._get_manifest_info(manifest_id) if manifest_id is not None else None
+
+	async def get_for_map(self, game_ident: str, mod_ident: str, map_ident: str) -> ManifestInfo | None:
+		game_map = await self.core.game_map_service.get_by_path(game_ident, mod_ident, map_ident)
+		manifest_id = game_map.file_manifest_id
+		return await self._get_manifest_info(manifest_id) if manifest_id is not None else None
 
 
-class FileService(Service):
+class FileService(ModelService[FileModel]):
+	model = FileModel
 
 	async def get_download(self, ident: str) -> FileDownloadData | None:
-		file = await FileModel.get_or_none(ident=ident)
-		if not file: return None
-		return FileDownloadData(filename=file.filename, path=file.path, storage=file.storage)
+		item = await self.get_optional_by_ident(ident)
+		if not item or not await self.core.storage.physical_exists(item.ident):
+			return None
+		return FileDownloadData(filename=item.filename, path=item.path, storage=item.storage)
 
 
-class ManifestDownloadSessionService(Service):
+class ManifestDownloadSessionService(ModelService[ManifestFileDownloadSession]):
+	model = ManifestFileDownloadSession
 
-	async def create(self, manifest: FileManifestModel, client_version: str | None = None, client_id: str | None = None, user_os: str | None = None, possible_vpn: bool = False) -> str:
-		session = await ManifestFileDownloadSession.create(manifest=manifest, client_version=client_version, client_id=client_id, os=user_os, completed=False, possible_vpn=possible_vpn)
+	async def create(self, manifest_id: int, client_version: str | None = None,
+		client_id: str | None = None, user_os: str | None = None,
+		possible_vpn: bool = False) -> str:
+		session = await super().create(
+			manifest_id=manifest_id,
+			client_version=client_version,
+			client_id=client_id,
+			os=user_os,
+			completed=False,
+			possible_vpn=possible_vpn,
+		)
 		return session.ident.hex
 
 	async def complete(self, ident: str) -> bool:
-		try: session_uuid = uuid.UUID(hex=ident)
-		except (ValueError, TypeError): return False
-		session = await ManifestFileDownloadSession.get_or_none(ident=session_uuid)
-		if not session or session.completed: return False
-		session.completed = True
-		session.completed_on = now()
-		await session.save()
+		session = await self.get_optional_by_uuid(ident)
+		if not session or session.completed:
+			return False
+		await self.update_by_id(session.id, completed=True, completed_on=_now())
 		return True
 
 
-class StorageTaskService(Service):
+class StorageTaskService(ModelService[StorageTaskModel]):
+	model = StorageTaskModel
 
-	async def get(self, ident: str, storage) -> ManifestTask | None:
-		model = await StorageTaskModel.get_or_none(ident=ident)
-		if not model: return None
+	async def get(self, ident: str, storage: Any) -> ManifestTask | None:
+		model = await self.get_optional_by_ident(ident)
+		if not model:
+			return None
 		task = storage.get_task(ident)
 		progress = float(task.progress) if task else (1.0 if model.status == StorageTaskStatus.Done else 0.0)
 		last_activity = task.updated_at if task else model.created_at
@@ -229,22 +457,48 @@ class StorageTaskService(Service):
 		return ManifestTask(id=model.ident, status=model.status.value, progress=progress, error=error, last_activity=last_activity)
 
 
-class GameDisclaimerService(Service):
+class GameDisclaimerService(ModelService[GameMLTextModel]):
+	model = GameMLTextModel
+	ident_field = None
 
-	async def get(self, game: GameModel, langcode: Language = Language.en) -> GameDisclaimer | None:
-		text = await GameMLTextModel.get_or_none(game=game, lang_code=langcode)
-		return GameDisclaimer(text=text.text) if text else None
+	async def get(self, game_ident: str, langcode: Language = Language.en) -> GameDisclaimer | None:
+		await self.core.game_service.get_by_ident(game_ident)
+		translation = await GameMLTextModel.filter(game__ident=game_ident, lang_code=langcode).first()
+		return GameDisclaimer(text=translation.text) if translation else None
+
+	async def set_text(self, game_ident: str, langcode: Language, text: str) -> GameMLTextModel:
+		game = await self.core.game_service.get_by_ident(game_ident)
+		translation = await GameMLTextModel.get_or_none(game_id=game.id, lang_code=langcode)
+		if translation:
+			translation.text = text
+			await translation.save()
+			return translation
+		return await GameMLTextModel.create(game_id=game.id, lang_code=langcode, text=text)
+
+	async def delete_text(self, game_ident: str, langcode: Language) -> bool:
+		game = await self.core.game_service.get_by_ident(game_ident)
+		return bool(await GameMLTextModel.filter(game_id=game.id, lang_code=langcode).delete())
 
 
-class NewsService(Service):
+class NewsService(ModelService[NewsModel]):
+	model = NewsModel
 
-	def _schema(self, translation: NewsMLTextModel) -> NewsData:
-		news = translation.news
+	def _schema(self, ident: UUID, title: str, text: str, account_name: str,
+		created_at: datetime, modified: datetime, image_data: dict | None) -> NewsData:
 		image = None
-		if isinstance(news.image, dict):
-			storage, key = news.image.get("storage"), news.image.get("key")
-			if storage and key: image = NewsImageData(storage=str(storage), key=str(key))
-		return NewsData(id=news.ident.hex, title=translation.title, text=translation.text, account_name=news.account_name, created_at=news.created_at, modified=news.modified, image=image)
+		if isinstance(image_data, dict):
+			storage, key = image_data.get("storage"), image_data.get("key")
+			if storage and key:
+				image = NewsImageData(storage=str(storage), key=str(key))
+		return NewsData(
+			id=ident.hex,
+			title=title,
+			text=text,
+			account_name=account_name,
+			created_at=created_at,
+			modified=modified,
+			image=image,
+		)
 
 	async def get_page(self, langcode: Language, limit: int | None, offset: int = 0) -> tuple[list[NewsData], int]:
 		query = NewsMLTextModel.filter(lang_code=langcode)
@@ -255,97 +509,226 @@ class NewsService(Service):
 		if limit is not None:
 			query = query.limit(limit)
 		translations = await query.all()
-		return [self._schema(item) for item in translations], total
+		return [
+			self._schema(item.news.ident, item.title, item.text, item.news.account_name, item.news.created_at, item.news.modified, item.news.image)
+			for item in translations
+		], total
 
 	async def get_all(self, langcode: Language = Language.en) -> list[NewsData]:
 		result, _ = await self.get_page(langcode, limit=None, offset=0)
 		return result
 
+	async def set_translation(self, news_ident: str | UUID, langcode: Language, title: str, text: str) -> NewsMLTextModel:
+		news = await self.get_by_uuid(news_ident)
+		translation = await NewsMLTextModel.get_or_none(news_id=news.id, lang_code=langcode)
+		if translation:
+			translation.title = title
+			translation.text = text
+			await translation.save()
+			return translation
+		return await NewsMLTextModel.create(news_id=news.id, lang_code=langcode, title=title, text=text)
 
-class GameMapService(Service):
+	async def delete_translation(self, news_ident: str | UUID, langcode: Language) -> bool:
+		news = await self.get_by_uuid(news_ident)
+		return bool(await NewsMLTextModel.filter(news_id=news.id, lang_code=langcode).delete())
+
+
+class GameMapService(ModelService[GameMapModel]):
+	model = GameMapModel
+	not_found_exception = GameMapNotFoundSException
 
 	@staticmethod
 	def _preview(image: dict | None) -> NewsImageData | None:
-		if not isinstance(image, dict): return None
+		if not isinstance(image, dict):
+			return None
 		storage, key = image.get("storage"), image.get("key")
 		return NewsImageData(storage=str(storage), key=str(key)) if storage and key else None
 
-	def _schema(self, game_map: GameMapModel, mode_sizes: list[GameMapModeSizeModel], description: str | None = None) -> GameMapInfo:
+	def _schema(self, ident: str, name: str, author: str, version: str, file_manifest_id: int | None,
+		default: bool, preview: dict | None, tags: list[str] | None,
+		mode_sizes: list[tuple[str, int, dict | None]], description: str | None = None) -> GameMapInfo:
 		modes: dict[str, list[GameMapSizeInfo]] = {}
-		for item in mode_sizes:
-			modes.setdefault(item.mode, []).append(GameMapSizeInfo(size=item.size, preview=self._preview(item.preview)))
+		for mode, size, size_preview in mode_sizes:
+			modes.setdefault(mode, []).append(GameMapSizeInfo(size=size, preview=self._preview(size_preview)))
 		return GameMapInfo(
-			mapid=game_map.ident,
-			name=game_map.name,
-			author=game_map.author,
-			version=game_map.version,
-			files=game_map.file_manifest_id is not None,
-			default=game_map.default,
-			preview=self._preview(game_map.preview),
+			mapid=ident,
+			name=name,
+			author=author,
+			version=version,
+			files=file_manifest_id is not None,
+			default=default,
+			preview=self._preview(preview),
 			description=description,
-			tags=game_map.tags or [],
+			tags=tags or [],
 			modes=[GameMapModeInfo(mode=mode, sizes=sizes) for mode, sizes in sorted(modes.items())],
 		)
 
-	async def get_from_ident(self, game_mod: GameModModel, ident: str) -> GameMapModel:
-		game_map = await GameMapModel.get_or_none(game_mod=game_mod, ident=ident)
-		if not game_map:
-			raise GameMapNotFoundSException(
-				f"Game map '{ident}' not found in mod '{game_mod.ident}'"
-			)
-		return game_map
+	async def get_by_path(self, game_ident: str, mod_ident: str, map_ident: str) -> GameMapModel:
+		return await self._get_one(
+			game_mod__game__ident=game_ident,
+			game_mod__ident=mod_ident,
+			ident=map_ident,
+		)
 
-	async def get(self, game_mod: GameModModel, ident: str, langcode: Language = Language.en) -> GameMapInfo:
-		game_map = await self.get_from_ident(game_mod, ident)
-		mode_sizes = await GameMapModeSizeModel.filter(game_map=game_map).order_by("mode", "size").all()
-		description = await MapDescriptionMLTextModel.get_or_none(map=game_map, lang_code=langcode)
-		return self._schema(game_map, mode_sizes, description.text if description else None)
+	async def get(self, game_ident: str, mod_ident: str, map_ident: str, langcode: Language = Language.en) -> GameMapInfo:
+		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
+		mode_sizes_by_map = await self.core.game_map_mode_size_service.get_by_map_ids([game_map.id])
+		mode_sizes = mode_sizes_by_map.get(game_map.id, [])
+		description = await MapDescriptionMLTextModel.get_or_none(map_id=game_map.id, lang_code=langcode)
+		return self._schema(
+			game_map.ident, game_map.name, game_map.author, game_map.version,
+			game_map.file_manifest_id, game_map.default, game_map.preview, game_map.tags,
+			[(item.mode, item.size, item.preview) for item in mode_sizes],
+			description.text if description else None,
+		)
 
-	async def get_page(self, game_mod: GameModModel, default_only: bool, limit: int | None, offset: int = 0) -> tuple[GameMapsInfo, int]:
-		query = GameMapModel.filter(game_mod=game_mod)
+	async def create_for_mod(self, game_ident: str, mod_ident: str, ident: str, name: str,
+		author: str, version: str, default: bool = False, preview: dict | None = None,
+		tags: list[str] | None = None, file_manifest_id: int | None = None) -> GameMapModel:
+		mod = await self.core.game_mod_service.get_by_game_ident(game_ident, mod_ident)
+		game_map = await self.create(
+			game_mod_id=mod.id,
+			ident=ident,
+			name=name,
+			author=author,
+			version=version,
+			default=False,
+			preview=preview,
+			tags=tags or [],
+			file_manifest_id=file_manifest_id,
+		)
+		return await self.set_default(game_ident, mod_ident, ident) if default else game_map
+
+	async def update_by_path(self, game_ident: str, mod_ident: str, map_ident: str, **values: Any) -> GameMapModel:
+		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
+		return await self.update_by_id(game_map.id, **values)
+
+	async def delete_by_path(self, game_ident: str, mod_ident: str, map_ident: str) -> bool:
+		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
+		return await self.delete_by_id(game_map.id)
+
+	async def get_description(self, game_ident: str, mod_ident: str, map_ident: str, langcode: Language = Language.en) -> str | None:
+		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
+		translation = await MapDescriptionMLTextModel.get_or_none(map_id=game_map.id, lang_code=langcode)
+		return translation.text if translation else None
+
+	async def set_default(self, game_ident: str, mod_ident: str, map_ident: str, default: bool = True) -> GameMapModel:
+		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
+		if default:
+			await GameMapModel.filter(game_mod_id=game_map.game_mod_id).update(default=False)
+		return await self.update_by_id(game_map.id, default=default)
+
+	async def set_description(self, game_ident: str, mod_ident: str, map_ident: str,
+		langcode: Language, text: str) -> MapDescriptionMLTextModel:
+		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
+		translation = await MapDescriptionMLTextModel.get_or_none(map_id=game_map.id, lang_code=langcode)
+		if translation:
+			translation.text = text
+			await translation.save()
+			return translation
+		return await MapDescriptionMLTextModel.create(map_id=game_map.id, lang_code=langcode, text=text)
+
+	async def delete_description(self, game_ident: str, mod_ident: str, map_ident: str, langcode: Language) -> bool:
+		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
+		return bool(await MapDescriptionMLTextModel.filter(map_id=game_map.id, lang_code=langcode).delete())
+
+	async def get_page(self, game_ident: str, mod_ident: str, limit: int | None,
+		offset: int = 0, default_only: bool = False) -> tuple[GameMapsInfo, int]:
+		mod = await self.core.game_mod_service.get_by_game_ident(game_ident, mod_ident)
+		query = GameMapModel.filter(game_mod_id=mod.id)
 		if default_only:
 			query = query.filter(default=True)
 		maps, total = await _fetch_page(query, ("-default", "name", "id"), limit, offset)
 		if not maps:
 			return GameMapsInfo(maps=[]), total
-		mode_sizes = await GameMapModeSizeModel.filter(game_map_id__in=[item.id for item in maps]).order_by("mode", "size", "id").all()
-		by_map: dict[int, list[GameMapModeSizeModel]] = {}
-		for item in mode_sizes:
-			by_map.setdefault(item.game_map_id, []).append(item)
-		return GameMapsInfo(maps=[self._schema(item, by_map.get(item.id, [])) for item in maps]), total
+		by_map = await self.core.game_map_mode_size_service.get_by_map_ids([item.id for item in maps])
+		return GameMapsInfo(maps=[
+			self._schema(
+				item.ident, item.name, item.author, item.version, item.file_manifest_id,
+				item.default, item.preview, item.tags,
+				[(size.mode, size.size, size.preview) for size in by_map.get(item.id, [])],
+			)
+			for item in maps
+		]), total
 
-	async def get_all(self, game_mod: GameModModel, default_only: bool = False) -> GameMapsInfo:
-		result, _ = await self.get_page(game_mod, default_only, limit=None, offset=0)
+	async def get_all(self, game_ident: str, mod_ident: str, default_only: bool = False) -> GameMapsInfo:
+		result, _ = await self.get_page(game_ident, mod_ident, limit=None, offset=0, default_only=default_only)
 		return result
 
 	async def get_default_by_mod_ids(self, mod_ids: list[int]) -> dict[int, list[GameMapInfo]]:
 		if not mod_ids:
 			return {}
-
 		maps = await GameMapModel.filter(game_mod_id__in=mod_ids, default=True).order_by("game_mod_id", "name", "id").all()
 		if not maps:
 			return {}
-
 		map_ids = [item.id for item in maps]
-		mode_sizes = await GameMapModeSizeModel.filter(game_map_id__in=map_ids).order_by("mode", "size", "id").all()
-
-		sizes_by_map: dict[int, list[GameMapModeSizeModel]] = {}
-		for item in mode_sizes:
-			sizes_by_map.setdefault(item.game_map_id, []).append(item)
-
+		sizes_by_map = await self.core.game_map_mode_size_service.get_by_map_ids(map_ids)
 		result: dict[int, list[GameMapInfo]] = {}
 		for item in maps:
-			result.setdefault(item.game_mod_id, []).append(self._schema(item, sizes_by_map.get(item.id, [])))
+			result.setdefault(item.game_mod_id, []).append(self._schema(
+				item.ident, item.name, item.author, item.version, item.file_manifest_id,
+				item.default, item.preview, item.tags,
+				[(size.mode, size.size, size.preview) for size in sizes_by_map.get(item.id, [])],
+			))
 		return result
 
 
-class PermanentNotificationService(Service):
+class GameMapModeSizeService(ModelService[GameMapModeSizeModel]):
+	model = GameMapModeSizeModel
+	ident_field = None
+
+	async def get_for_map_id(self, map_id: int) -> list[GameMapModeSizeModel]:
+		await self.core.game_map_service.get_by_id(map_id)
+		return await GameMapModeSizeModel.filter(game_map_id=map_id).order_by("mode", "size", "id").all()
+
+	async def get_for_map(self, game_ident: str, mod_ident: str, map_ident: str) -> list[GameMapModeSizeModel]:
+		game_map = await self.core.game_map_service.get_by_path(game_ident, mod_ident, map_ident)
+		return await GameMapModeSizeModel.filter(game_map_id=game_map.id).order_by("mode", "size", "id").all()
+
+	async def get_by_map_ids(self, map_ids: list[int]) -> dict[int, list[GameMapModeSizeModel]]:
+		if not map_ids:
+			return {}
+		items = await GameMapModeSizeModel.filter(game_map_id__in=map_ids).order_by("game_map_id", "mode", "size", "id").all()
+		result: dict[int, list[GameMapModeSizeModel]] = {}
+		for item in items:
+			result.setdefault(item.game_map_id, []).append(item)
+		return result
+
+	async def set_size(self, game_ident: str, mod_ident: str, map_ident: str,
+		mode: str, size: int, preview: dict | None = None) -> GameMapModeSizeModel:
+		game_map = await self.core.game_map_service.get_by_path(game_ident, mod_ident, map_ident)
+		item = await self._find_one(game_map_id=game_map.id, mode=mode, size=size)
+		if item:
+			return await self.update_by_id(item.id, preview=preview)
+		return await self.create(game_map_id=game_map.id, mode=mode, size=size, preview=preview)
+
+	async def delete_size(self, game_ident: str, mod_ident: str, map_ident: str, mode: str, size: int) -> bool:
+		game_map = await self.core.game_map_service.get_by_path(game_ident, mod_ident, map_ident)
+		item = await self._find_one(game_map_id=game_map.id, mode=mode, size=size)
+		return await self.delete_by_id(item.id) if item else False
+
+
+class PermanentNotificationService(ModelService[PermanentNotificationModel]):
+	model = PermanentNotificationModel
+	ident_field = None
+
+	async def set_translation(self, notification_id: int, langcode: Language, text: str) -> PermanentNotificationMLTextModel:
+		await self.get_by_id(notification_id)
+		translation = await PermanentNotificationMLTextModel.get_or_none(notification_id=notification_id, lang_code=langcode)
+		if translation:
+			translation.text = text
+			await translation.save()
+			return translation
+		return await PermanentNotificationMLTextModel.create(notification_id=notification_id, lang_code=langcode, text=text)
+
+	async def delete_translation(self, notification_id: int, langcode: Language) -> bool:
+		await self.get_by_id(notification_id)
+		return bool(await PermanentNotificationMLTextModel.filter(notification_id=notification_id, lang_code=langcode).delete())
 
 	async def get_all(self, langcode: Language = Language.en) -> list[PermanentNotificationResponse]:
 		translations = await PermanentNotificationMLTextModel.filter(
 			lang_code=langcode
-		).select_related("notification").all()
-		translations.sort(key=lambda item: item.notification.created_at, reverse=True)
+		).select_related("notification").order_by("-notification__created_at", "-notification__id").all()
 		return [
 			PermanentNotificationResponse(
 				id=item.notification.id,
