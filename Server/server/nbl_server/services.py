@@ -48,7 +48,7 @@ class GameService(Service):
 		game = await self.get_from_ident(ident)
 		default_mod = await GameModModel.get_or_none(game=game, default=True)
 		reference_client = await GameClientModel.get_or_none(game=game, reference=True)
-		default_maps = await self.core.game_map_service.get_default_by_game_ids([game.id])
+		default_maps = await self.core.game_map_service.get_default_by_mod_ids([game.id])
 		return self._schema(game, default_mod, reference_client, default_maps.get(game.id, []))
 
 	async def get_all(self) -> Games:
@@ -66,7 +66,7 @@ class GameService(Service):
 		game_ids = [game.id for game in games]
 		default_mods = await GameModModel.filter(game_id__in=game_ids, default=True).all()
 		reference_clients = await GameClientModel.filter(game_id__in=game_ids, reference=True).all()
-		default_maps = await self.core.game_map_service.get_default_by_game_ids(game_ids)
+		default_maps = await self.core.game_map_service.get_default_by_mod_ids(game_ids)
 		mods_by_game = {mod.game_id: mod for mod in default_mods}
 		clients_by_game = {client.game_id: client for client in reference_clients}
 		return Games(games=[self._schema(game, mods_by_game.get(game.id), clients_by_game.get(game.id), default_maps.get(game.id)) for game in games]), total
