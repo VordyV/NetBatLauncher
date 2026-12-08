@@ -29,11 +29,13 @@
 							<Button Click="Telegram_Click" Background="Transparent" HorizontalAlignment="Center">
 								<Image Source="/Assets/Telegram.png" Width="19" Height="19"/>
 							</Button>
-						    <Button Background="Transparent" HorizontalAlignment="Center">
-							    <Button.Content>
-								    <Image Source="/Assets/bell.png" Width="19" Height="19"/>
-							    </Button.Content>
-						    </Button>
+							<Button Background="Transparent"
+									HorizontalAlignment="Center"
+									Click="ButtonNotifications_OnClick">
+								<Button.Content>
+									<Image Source="/Assets/bell.png" Width="19" Height="19"/>
+								</Button.Content>
+							</Button>
 							<Button Name="ButtonSettings" Background="Transparent" HorizontalAlignment="Center" Click="ButtonSettings_OnClick">
 								<Image Source="/Assets/gear.png" Width="19" Height="19"/>
 							</Button>
@@ -47,7 +49,7 @@
 				<TabStripItem x:Name="TabMain" Content="{loc:Translate Main}"/>
 				<TabStripItem x:Name="TabHeadquarters" Content="{loc:Translate Headquarters}" IsEnabled="False"/>
 				<TabStripItem x:Name="TabCommunity" Content="{loc:Translate Community}" IsEnabled="False"/>
-				<TabStripItem x:Name="TabNews" Content="{loc:Translate News}" IsEnabled="False"/>
+				<TabStripItem x:Name="TabNews" Content="{loc:Translate News}"/>
 				<TabStripItem x:Name="TabMaps" Content="{loc:Translate Maps}"/>
 				<TabStripItem x:Name="TabCustomization" Content="{loc:Translate Customization}" IsEnabled="False"/>
 				<TabStripItem x:Name="TabTools" Content="{loc:Translate Tools}" IsEnabled="False"/>

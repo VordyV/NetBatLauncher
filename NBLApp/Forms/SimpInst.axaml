@@ -45,9 +45,19 @@
                                Text="{loc:Translate InstallOverallProgress}"
                                Foreground="#B1B1B1"/>
 
-					<TextBlock Name="TextBlockDownloads"
-                               Foreground="#B1B1B1"
-                               TextWrapping="Wrap"/>
+					<Border Height="120"
+							BorderBrush="#404040"
+							BorderThickness="1"
+							CornerRadius="4"
+							Padding="6">
+						<ScrollViewer Name="ScrollViewerDownloads"
+									  VerticalScrollBarVisibility="Auto"
+									  HorizontalScrollBarVisibility="Disabled">
+							<TextBlock Name="TextBlockDownloads"
+									   Foreground="#B1B1B1"
+									   TextWrapping="Wrap"/>
+						</ScrollViewer>
+					</Border>
 
 					<ProgressBar Name="ProgressBarOverall"
                                  Minimum="0"

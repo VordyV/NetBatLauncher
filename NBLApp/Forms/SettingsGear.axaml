@@ -130,7 +130,14 @@
 					<ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
 						<StackPanel Spacing="25" Margin="0,15,0,15">
 							<StackPanel Spacing="12">
-								<TextBlock Name="TextBlockVideoSettingsStatus" Text="{loc:Translate SettingsUnavailable}" Foreground="Red" FontWeight="Bold" Opacity="0.6" FontSize="12" IsVisible="False" TextWrapping="Wrap"/>
+								<TextBlock Name="TextBlockVideoSettingsStatus"
+           Text="{loc:Translate VideoSettingsNotFound}"
+           Foreground="Red"
+           FontWeight="Bold"
+           Opacity="0.6"
+           FontSize="12"
+           IsVisible="False"
+           TextWrapping="Wrap"/>
 								<Grid ColumnDefinitions="*,220" RowDefinitions="Auto" RowSpacing="8">
 									<TextBlock Grid.Row="0" Text="{loc:Translate Resolution}" VerticalAlignment="Center"/>
 									<ComboBox Name="ComboBoxDisplayMode" Grid.Row="0" Grid.Column="1"/>
@@ -178,10 +185,13 @@
 						<StackPanel Spacing="25" Margin="0,15,0,15">
 							<StackPanel Spacing="12">
 								<TextBlock Name="TextBlockAudioSettingsStatus"
-										   Text="{loc:Translate SettingsUnavailable}"
-										   Foreground="Red" FontWeight="Bold"
-										   Opacity="0.6" FontSize="12"
-										   IsVisible="False" TextWrapping="Wrap"/>
+										   Text="{loc:Translate AudioSettingsNotFound}"
+										   Foreground="Red"
+										   FontWeight="Bold"
+										   Opacity="0.6"
+										   FontSize="12"
+										   IsVisible="False"
+										   TextWrapping="Wrap"/>
 
 								<Grid ColumnDefinitions="*,220"
 									  RowDefinitions="Auto,Auto,Auto,Auto,Auto"
@@ -250,7 +260,14 @@
 									<CheckBox Name="CheckBoxVoipPushToTalk" Grid.Row="3" Grid.Column="1"/>
 								</Grid>
 
-								<CheckBox Name="CheckBoxVoipBoost" Content="{loc:Translate VoipBoost}"/>
+								<Grid ColumnDefinitions="*,220">
+									<TextBlock Grid.Column="0"
+											   Text="{loc:Translate VoipBoost}"
+											   VerticalAlignment="Center"/>
+
+									<CheckBox Name="CheckBoxVoipBoost"
+											  Grid.Column="1"/>
+								</Grid>
 							</StackPanel>
 						</StackPanel>
 					</ScrollViewer>
@@ -260,7 +277,9 @@
 				<TabItem Header="{loc:Translate ControlSettings}">
 					<StackPanel Margin="0,15" Spacing="12">
 						<TextBlock Text="{loc:Translate ControlSettings}" Classes="H7" Theme="{StaticResource TitleTextBlock}"/>
-						<TextBlock Text="{loc:Translate ControlSettingsDescription}" Opacity="0.6" TextWrapping="Wrap"/>
+						<TextBlock Text="{loc:Translate ControlSettingsNotFound}"
+								   Opacity="0.6"
+								   TextWrapping="Wrap"/>
 					</StackPanel>
 				</TabItem>
 			</TabControl>

@@ -99,7 +99,14 @@ public partial class MainMapsView : View
         if (Arg is not NBL.Game game)
             return;
 
-        string gamePath = game.GetPath();
+        if (!game.TryGetPath(out string? gamePath) ||
+            string.IsNullOrWhiteSpace(gamePath))
+        {
+            Logger.Info("Maps unavailable: game is not installed.");
+            MapsCount.Text = "0";
+            ApplySearch();
+            return;
+        }
 
         string localizationPath = Path.Combine(
             gamePath, "mods", "bf2142", "Localization", "strings.csv");
@@ -113,42 +120,55 @@ public partial class MainMapsView : View
         string levels = Path.Combine(
             gamePath, "mods", "bf2142", "Levels");
 
-        if (Directory.Exists(levels))
-            foreach (string dir in Directory.GetDirectories(levels))
+        if (!Directory.Exists(levels))
+        {
+            Logger.Info($"Maps folder not found: {levels}");
+            MapsCount.Text = "0";
+            ApplySearch();
+            return;
+        }
+
+        foreach (string dir in Directory.GetDirectories(levels))
+        {
+            string id = Path.GetFileName(dir);
+            string info = Path.Combine(dir, "Info");
+
+            if (!Directory.Exists(info))
+                continue;
+
+            var modes = Directory.GetFiles(info, "*_menuMap.png")
+                .Select(f => Path.GetFileName(f).Split('_'))
+                .Where(p => p.Length == 4 && int.TryParse(p[2], out _))
+                .GroupBy(p => $"{p[0]}_{p[1]}")
+                .ToDictionary(g => g.Key,
+                    g => g.Select(p => int.Parse(p[2])).Order().ToList());
+
+            if (modes.Count == 0)
+                continue;
+
+            string name = id.Replace('_', ' ');
+            string description = "";
+            string locId = "";
+
+            try
             {
-                string id = Path.GetFileName(dir);
-                string info = Path.Combine(dir, "Info");
+                var xml = XDocument.Load(Path.Combine(info, $"{id}.desc"));
+                name = (xml.Root?.Element("name")?.Value.Trim() ?? name)
+                    .Replace('_', ' ');
 
-                if (!Directory.Exists(info))
-                    continue;
+                var briefing = xml.Root?.Element("briefing");
 
-                var modes = Directory.GetFiles(info, "*_menuMap.png")
-                    .Select(f => Path.GetFileName(f).Split('_'))
-                    .Where(p => p.Length == 4 && int.TryParse(p[2], out _))
-                    .GroupBy(p => $"{p[0]}_{p[1]}")
-                    .ToDictionary(g => g.Key,
-                        g => g.Select(p => int.Parse(p[2])).Order().ToList());
+                locId = briefing?.Attribute("locid")?.Value ?? "";
+                description = briefing?.Value.Trim() ?? "";
 
-                if (modes.Count == 0)
-                    continue;
-
-                string name = id.Replace('_', ' ');
-                string description = "";
-                string locId = "";
-                try
-                {
-                    var xml = XDocument.Load(Path.Combine(info, $"{id}.desc"));
-                    name = (xml.Root?.Element("name")?.Value.Trim() ?? name).Replace('_', ' ');
-                    var briefing = xml.Root?.Element("briefing");
-
-                    locId = briefing?.Attribute("locid")?.Value ?? "";
-                    description = briefing?.Value.Trim() ?? "";
-                    Logger.Info($"Map: {id}, LocId: '{locId}'");
-                }
-                catch { }
-
-                _maps.Add(new MapInfo(id, name, description, locId, info, modes, VanillaMaps.Contains(id)));
+                Logger.Info($"Map: {id}, LocId: '{locId}'");
             }
+            catch { }
+
+            _maps.Add(new MapInfo(
+                id, name, description, locId,
+                info, modes, VanillaMaps.Contains(id)));
+        }
 
         MapsCount.Text = _maps.Count.ToString();
         ApplySearch();

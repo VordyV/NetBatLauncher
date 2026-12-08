@@ -3,9 +3,9 @@
              x:Class="NBLApp.Views.MainNewsView">
 
 	<Grid ColumnDefinitions="0.9*,1.1*"
-		  Margin="24">
+          Margin="24">
 
-		<!-- Левая колонка: список новостей -->
+		<!-- Список новостей -->
 		<Grid Grid.Column="0"
               RowDefinitions="Auto,Auto,*"
               Margin="0,0,18,0">
@@ -22,8 +22,14 @@
 				<TextBlock Text="Новости и события NetBat2142"
                            FontSize="12"
                            Foreground="#89939F"/>
+				<TextBlock
+		x:Name="ConnectionState"
+		Text="Подключение к серверу..."
+		FontSize="11"
+		Opacity="0.65"
+		Margin="0,0,0,8"/>
 			</StackPanel>
-
+			
 			<TextBox Grid.Row="1"
                      Name="SearchBox"
                      Watermark="Поиск новостей..."
@@ -63,7 +69,7 @@
                 Width="1"
                 Background="#35404B"/>
 
-		<!-- Правая колонка: содержимое новости -->
+		<!-- Содержимое публикации -->
 		<ScrollViewer Grid.Column="1"
                       Margin="20,0,0,0"
                       VerticalScrollBarVisibility="Auto"
@@ -104,28 +110,32 @@
 					</Border>
 				</Grid>
 
-				<!-- Обложка новости -->
-				<Border Name="DetailImage"
-                        Height="230"
-                        Background="#25445C"
-                        CornerRadius="7">
+				<!-- Обложка -->
+				<Border
+    x:Name="DetailImage"
+    Background="#25445C"
+    CornerRadius="4">
 
-					<TextBlock Name="DetailImageText"
-                               Text="NETBAT2142"
-                               FontSize="30"
-                               FontWeight="Bold"
-                               Foreground="#FFFFFF"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               TextAlignment="Center"
-                               TextWrapping="Wrap"
-                               Margin="20"/>
+					<Grid>
+						<Image
+							x:Name="DetailImageControl"
+							Stretch="UniformToFill"
+							IsVisible="False"/>
+
+						<TextBlock
+							x:Name="DetailImageText"
+							Text="NETBAT2142"
+							HorizontalAlignment="Center"
+							VerticalAlignment="Center"
+							Foreground="White"
+							FontSize="20"
+							FontWeight="Bold"/>
+					</Grid>
 				</Border>
 
 				<Border Height="1"
                         Background="#35404B"/>
 
-				<!-- Текст публикации -->
 				<TextBlock Text="СОДЕРЖАНИЕ"
                            FontSize="12"
                            FontWeight="Bold"

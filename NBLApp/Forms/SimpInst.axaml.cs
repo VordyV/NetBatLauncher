@@ -12,6 +12,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using NBLApp.Controls;
 using Ursa.Controls;
+using System.Collections.Generic;
+using System.Text;
 
 namespace NBLApp.Forms;
 
@@ -25,6 +27,10 @@ public partial class SimpInst : UserControl
     private readonly bool _syncOnly;
     public bool OperationSucceeded { get; private set; }
     private const string DefaultGamePath = @"C:\Games\Battlefield 2142";
+    private readonly HashSet<string> _downloadedFileNames =
+    new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly StringBuilder _downloadHistory = new();
 
     public SimpInst()
     {
@@ -106,6 +112,7 @@ public partial class SimpInst : UserControl
         try
         {
             SetInstallingState(true);
+            ResetDownloadHistory();
             _installationCancellation = new CancellationTokenSource();
             TextBlockStatus.Text = Locale.Get("InstallStatus");
 
@@ -200,6 +207,7 @@ public partial class SimpInst : UserControl
         try
         {
             SetInstallingState(true);
+            ResetDownloadHistory();
             _installationCancellation = new CancellationTokenSource();
 
             var update = new ClientUpdateService();
@@ -247,11 +255,13 @@ public partial class SimpInst : UserControl
     private void UpdateProgress(ClientUpdateProgress progress)
     {
         PanelProgress.IsVisible = true;
+
         TextBlockStatus.Text = progress.IsDownloading
             ? Locale.Get("InstallDownloading")
             : Locale.Get("InstallChecking");
 
         ProgressBarOverall.Value = progress.Percent;
+
         TextBlockOverall.Text =
             $"{Locale.Get("InstallOverallProgress")}: {progress.Percent}% " +
             $"({progress.CompletedFiles}/{progress.TotalFiles}) — " +
@@ -265,16 +275,24 @@ public partial class SimpInst : UserControl
             ? $"{Locale.Get("InstallRemaining")}: {FormatTime(progress.EstimatedTimeRemaining.Value)}"
             : $"{Locale.Get("InstallRemaining")}: —";
 
-        TextBlockDownloads.Text = string.Join(Environment.NewLine,
-            progress.ActiveDownloads.Select(d =>
-                $"{d.FileName} — {d.Percent}% ({FormatBytes(d.DownloadedBytes)} / {FormatBytes(d.TotalBytes)})"));
+        foreach (var download in progress.ActiveDownloads)
+        {
+            if (_downloadedFileNames.Add(download.FileName))
+            {
+                _downloadHistory.AppendLine(download.FileName);
+            }
+        }
+
+        TextBlockDownloads.Text = _downloadHistory.ToString();
+
+        ScrollViewerDownloads.ScrollToEnd();
     }
 
     private static string FormatBytes(long bytes)
     {
         if (bytes < 0) return "—";
 
-        string[] units = { "Б", "КБ", "МБ", "ГБ", "ТБ" };
+        string[] units = { "B", "KB", "MB", "GB", "TB" };
         double size = bytes;
         int unit = 0;
 
@@ -302,5 +320,11 @@ public partial class SimpInst : UserControl
         PathPickerGamePath.IsEnabled = !installing;
         ButtonSave.IsEnabled = !installing;
         ButtonCancel.Content = Locale.Get(installing ? "Cancel" : "Close");
+    }
+    private void ResetDownloadHistory()
+    {
+        _downloadedFileNames.Clear();
+        _downloadHistory.Clear();
+        TextBlockDownloads.Text = string.Empty;
     }
 }
