@@ -23,7 +23,10 @@
 
 - :arrows_counterclockwise: Automatically update itself when a new version is released. The user will be prompted to perform an upgrade if their launcher version becomes outdated;
 - :computer: Launch on different platforms, **NovGames** or **Respy** and others;
-- :earth_asia: Multilingual support.
+- :earth_asia: Multilingual support;
+- :video_game: Viewing active game servers;
+- :open_file_folder: Automatically downloading and installation of custom maps and mods;
+- :hammer: Game settings configuration.
 
 ## Supported platforms
 
