@@ -272,10 +272,11 @@ public partial class SettingsGear : UserControl
 
         foreach (var control in new Control[]
         {
-            ComboBoxDisplayMode, ComboBoxTerrain, ComboBoxGeometry, ComboBoxLighting,
-            ComboBoxDynamicLighting, ComboBoxDynamicShadows,
-            ComboBoxEffects, ComboBoxTextures, ComboBoxTextureFiltering,
-            ComboBoxAntialiasing, SliderViewDistance, CheckBoxBloom
+        ComboBoxDisplayMode, ComboBoxFpsLimit,
+        ComboBoxTerrain, ComboBoxGeometry, ComboBoxLighting,
+        ComboBoxDynamicLighting, ComboBoxDynamicShadows,
+        ComboBoxEffects, ComboBoxTextures, ComboBoxTextureFiltering,
+        ComboBoxAntialiasing, SliderViewDistance, CheckBoxBloom
         })
             control.IsEnabled = false;
 
@@ -327,6 +328,11 @@ public partial class SettingsGear : UserControl
     }
     private void LoadVideoSettings()
     {
+        if (!Game.TryGetPath(out _))
+        {
+            DisableVideoSettings();
+            return;
+        }
         try
         {
             VideoSettingsService = new VideoSettingsService(VideoSettingsPath.GetPath());
@@ -334,7 +340,27 @@ public partial class SettingsGear : UserControl
             VideoSettingsAvailable = true;
             TextBlockVideoSettingsStatus.IsVisible = false;
 
-            AvailableDisplayModes = DisplayModeService.GetModes().Distinct().OrderBy(x => x.Width).ThenBy(x => x.Height).ThenBy(x => x.RefreshRate).ToList();
+            AvailableDisplayModes = DisplayModeService.GetModes()
+     .Distinct()
+     .OrderBy(x => x.Width)
+     .ThenBy(x => x.Height)
+     .ThenBy(x => x.RefreshRate)
+     .ToList();
+
+            // Если разрешение ещё не сохранено,
+            // используем текущее разрешение Windows.
+            if (!VideoSettings.HasSavedResolution)
+            {
+                DisplayMode? detectedMode =
+                    DisplayModeService.GetCurrentMode();
+
+                if (detectedMode != null)
+                {
+                    VideoSettings.ResolutionWidth = detectedMode.Width;
+                    VideoSettings.ResolutionHeight = detectedMode.Height;
+                    VideoSettings.RefreshRate = detectedMode.RefreshRate;
+                }
+            }
 
             var currentMode = new DisplayMode(
                 VideoSettings.ResolutionWidth,
@@ -438,10 +464,11 @@ public partial class SettingsGear : UserControl
 
         foreach (var control in new Control[]
         {
-            SliderEffectsVolume, SliderMusicVolume, SliderVoiceVolume,
-            ComboBoxSoundQuality, CheckBoxVoipEnabled,
-            SliderVoipPlaybackVolume, SliderVoipCaptureVolume,
-            CheckBoxVoipPushToTalk, CheckBoxVoipBoost
+        SliderEffectsVolume, SliderMusicVolume, SliderVoiceVolume,
+        ComboBoxSoundQuality, CheckBoxVoiceHelp,
+        CheckBoxVoipEnabled, SliderVoipPlaybackVolume,
+        SliderVoipCaptureVolume, CheckBoxVoipPushToTalk,
+        CheckBoxVoipBoost
         })
             control.IsEnabled = false;
 
@@ -450,6 +477,11 @@ public partial class SettingsGear : UserControl
 
     private void LoadAudioSettings()
     {
+        if (!Game.TryGetPath(out _))
+        {
+            DisableAudioSettings();
+            return;
+        }
         try
         {
             AudioSettingsService = new AudioSettingsService(AudioSettingsPath.GetPath());
@@ -532,6 +564,13 @@ public partial class SettingsGear : UserControl
     {
         var registry = Game.GetRegistry();
 
+        if (!Game.TryGetPath(out _) || !registry.HasSection(Game.Id))
+        {
+            DisableVideoSettings();
+            DisableAudioSettings();
+            return;
+        }
+
         FpsLimit = registry.Get(Game.Id, "video.fpsLimit", 100);
 
         if (!FpsLimits.Contains(FpsLimit))
@@ -552,6 +591,9 @@ public partial class SettingsGear : UserControl
     private void SaveGameConfigSettings()
     {
         var registry = Game.GetRegistry();
+
+        if (!Game.TryGetPath(out _) || !registry.HasSection(Game.Id))
+            return;
 
         if (ComboBoxFpsLimit.SelectedIndex >= 0)
         {
@@ -701,7 +743,7 @@ public partial class SettingsGear : UserControl
         {
             Title = Locale.Get("UninstallGameTitle"),
             Width = 400,
-            Height = 190,
+            SizeToContent = SizeToContent.Height,
             CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Content = new StackPanel

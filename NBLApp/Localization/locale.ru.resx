@@ -475,7 +475,7 @@
     <value>Удаление игры</value>
   </data>
   <data name="UninstallGameConfirm" xml:space="preserve">
-    <value>Вы действительно хотите удалить Battlefield 2142?\nВсе файлы игры и установленные клиенты будут удалены.</value>
+    <value>Вы действительно хотите удалить Battlefield 2142? Все файлы игры и установленные клиенты будут удалены</value>
   </data>
   <data name="UninstallGameCancel" xml:space="preserve">
     <value>Отмена</value>
@@ -632,5 +632,23 @@
   </data>
   <data name="DemosFolder" xml:space="preserve">
     <value>Папка демок</value>
+  </data>
+  <data name="VideoSettingsNotFound" xml:space="preserve">
+    <value>Настройки видео не найдены</value>
+  </data>
+  <data name="AudioSettingsNotFound" xml:space="preserve">
+    <value>Настройки аудио не найдены</value>
+  </data>
+  <data name="ControlSettingsNotFound" xml:space="preserve">
+    <value>Настройки управления не найдены</value>
+  </data>
+  <data name="NotificationsTitle" xml:space="preserve">
+    <value>Уведомления</value>
+  </data>
+  <data name="NoNotifications" xml:space="preserve">
+    <value>Уведомлений нет</value>
+  </data>
+  <data name="NotificationsLoadFailed" xml:space="preserve">
+    <value>Не удалось загрузить уведомления</value>
   </data>
 </root>

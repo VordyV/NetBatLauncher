@@ -1,32 +1,28 @@
-﻿using System;
+﻿
+using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+
 namespace NBL.Services;
+
 public class DisplayModeService
 {
     private const int ENUM_CURRENT_SETTINGS = -1;
-    private const int ENUM_REGISTRY_SETTINGS = -2;
-    [DllImport(
-        "user32.dll",
-        CharSet = CharSet.Unicode)]
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool EnumDisplaySettings(
         string? deviceName,
         int modeNum,
         ref DevMode devMode);
-    [DllImport(
-        "user32.dll",
-        CharSet = CharSet.Unicode)]
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool EnumDisplayDevices(
         string? deviceName,
         uint deviceNum,
         ref DisplayDevice displayDevice,
         uint flags);
-    private const int DM_PELSWIDTH = 0x80000;
-    private const int DM_PELSHEIGHT = 0x100000;
-    private const int DM_DISPLAYFREQUENCY = 0x400000;
-    [StructLayout(
-        LayoutKind.Sequential,
-        CharSet = CharSet.Unicode)]
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct DevMode
     {
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
@@ -62,72 +58,109 @@ public class DisplayModeService
         public int dmPanningWidth;
         public int dmPanningHeight;
     }
-    [StructLayout(
-        LayoutKind.Sequential,
-        CharSet = CharSet.Unicode)]
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct DisplayDevice
     {
         public int cb;
+
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
         public string DeviceName;
+
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
         public string DeviceString;
+
         public int StateFlags;
+
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
         public string DeviceID;
+
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
         public string DeviceKey;
     }
-    public List<DisplayMode> GetModes()
+
+    public DisplayMode? GetCurrentMode()
     {
-        List<DisplayMode> modes = new();
-        string? deviceName =
-            GetPrimaryDisplayDeviceName();
+        string? deviceName = GetPrimaryDisplayDeviceName();
+
         if (deviceName == null)
-            return modes;
-        int modeIndex = 0;
-        while (true)
+            return null;
+
+        DevMode mode = new()
         {
-            DevMode mode = new();
-            mode.dmSize =
-                (short)Marshal.SizeOf<DevMode>();
-            if (!EnumDisplaySettings(
-                    deviceName,
-                    modeIndex,
-                    ref mode))
-            {
-                break;
-            }
-            if (mode.dmPelsWidth > 0
-                && mode.dmPelsHeight > 0
-                && mode.dmDisplayFrequency > 0)
-            {
-                modes.Add(
-                    new DisplayMode(
-                        mode.dmPelsWidth,
-                        mode.dmPelsHeight,
-                        mode.dmDisplayFrequency));
-            }
-            modeIndex++;
-        }
-        return modes;
-    }
-    private static string? GetPrimaryDisplayDeviceName()
-    {
-        DisplayDevice device = new();
-        device.cb =
-            Marshal.SizeOf<DisplayDevice>();
-        if (!EnumDisplayDevices(
-                null,
-                0,
-                ref device,
-                0))
+            dmSize = (short)Marshal.SizeOf<DevMode>()
+        };
+
+        if (!EnumDisplaySettings(
+                deviceName,
+                ENUM_CURRENT_SETTINGS,
+                ref mode))
         {
             return null;
         }
+
+        if (mode.dmPelsWidth <= 0 || mode.dmPelsHeight <= 0)
+            return null;
+
+        return new DisplayMode(
+            mode.dmPelsWidth,
+            mode.dmPelsHeight,
+            mode.dmDisplayFrequency > 0
+                ? mode.dmDisplayFrequency
+                : 60);
+    }
+
+    public List<DisplayMode> GetModes()
+    {
+        List<DisplayMode> modes = new();
+
+        string? deviceName = GetPrimaryDisplayDeviceName();
+
+        if (deviceName == null)
+            return modes;
+
+        int modeIndex = 0;
+
+        while (true)
+        {
+            DevMode mode = new()
+            {
+                dmSize = (short)Marshal.SizeOf<DevMode>()
+            };
+
+            if (!EnumDisplaySettings(deviceName, modeIndex, ref mode))
+                break;
+
+            if (mode.dmPelsWidth > 0 &&
+                mode.dmPelsHeight > 0 &&
+                mode.dmDisplayFrequency > 0)
+            {
+                modes.Add(new DisplayMode(
+                    mode.dmPelsWidth,
+                    mode.dmPelsHeight,
+                    mode.dmDisplayFrequency));
+            }
+
+            modeIndex++;
+        }
+
+        return modes;
+    }
+
+    private static string? GetPrimaryDisplayDeviceName()
+    {
+        DisplayDevice device = new()
+        {
+            cb = Marshal.SizeOf<DisplayDevice>()
+        };
+
+        if (!EnumDisplayDevices(null, 0, ref device, 0))
+            return null;
+
         return device.DeviceName;
     }
 }
+
 public record DisplayMode(
     int Width,
     int Height,

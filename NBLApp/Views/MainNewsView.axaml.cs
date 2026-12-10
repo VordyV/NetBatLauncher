@@ -1,25 +1,44 @@
-﻿using Avalonia;
+﻿
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using NBL;
+using NBL.Services;
 using NBLApp.Controls;
 using NBLApp.Localization;
+using NBLNet;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Data;
+using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Threading.Tasks;
 
 namespace NBLApp.Views;
 
 public partial class MainNewsView : View
 {
-    private readonly List<NewsItem> _news = new();
-    private NewsItem? _selectedNews;
+    private readonly List<News> _news = new();
+    private News? _selectedNews;
+
+    private bool _loadStarted;
+
+    private static readonly HttpClient ImageHttpClient = new()
+    {
+        Timeout = TimeSpan.FromSeconds(15)
+    };
+
+    private static readonly ConcurrentDictionary<string, Bitmap>
+        ImageCache = new(StringComparer.OrdinalIgnoreCase);
 
     public MainNewsView()
     {
         InitializeComponent();
-        InitializeNews();
     }
 
     public MainNewsView(
@@ -29,85 +48,95 @@ public partial class MainNewsView : View
         : base(launcher, presenter, arg)
     {
         InitializeComponent();
-        InitializeNews();
+
+        Loaded += async (_, _) =>
+        {
+            if (_loadStarted)
+                return;
+
+            _loadStarted = true;
+            await LoadNewsAsync();
+        };
     }
 
-    private void InitializeNews()
+    private static string GetLanguageCode()
     {
-        _news.AddRange(new[]
+        return Locale.CurrentCulture.TwoLetterISOLanguageName == "ru"
+            ? "ru"
+            : "en";
+    }
+
+    private async Task LoadNewsAsync()
+    {
+        string language = GetLanguageCode();
+        string cacheFile = $"news-{language}.json";
+
+        ConnectionState.Text = "Подключение к серверу...";
+        EmptyState.Text = "Загрузка новостей...";
+        EmptyState.IsVisible = true;
+
+        try
         {
-            new NewsItem(
-                "Обновление NetBat2142 Launcher 0.7.5",
-                "Продолжаем улучшать лаунчер и исправлять обнаруженные ошибки.",
-                "NetBat Team",
-                "Обновления",
-                "29.11.2026",
-                "#25445C",
-                "LAUNCHER 0.7.5",
-                @"Вышло обновление NetBat2142 Launcher.
+            News[] news = await Launcher.Server.GetNews(
+    limit: 50,
+    offset: 0,
+    langCode: language);
 
-В этой версии продолжается работа над совместимостью, стабильностью и удобством использования.
+            _news.Clear();
+            _news.AddRange(news);
 
-Мы внимательно изучаем сообщения игроков и постепенно исправляем обнаруженные проблемы."
-            ),
+            ConnectionState.Text = "Онлайн";
 
-            new NewsItem(
-                "Состояние серверов Battlefield 2142",
-                "Новости о доступности игровых серверов и работе платформ.",
-                "NetBat Team",
-                "Проект",
-                "27.11.2026",
-                "#493A25",
-                "SERVERS",
-                @"Мы продолжаем следить за состоянием игровых серверов.
+            try
+            {
+                await ApiCacheService.SaveAsync(cacheFile, _news);
+            }
+            catch (Exception cacheException)
+            {
+                Logger.Warning($"Failed to save news cache: {cacheException.Message}");
+            }
 
-Наша цель — обеспечить игрокам стабильное подключение и удобный доступ к различным игровым платформам."
-            ),
+            Logger.Info($"News loaded from API: {news.Length}, language={language}");
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Failed to load news from API: {ex.Message}");
 
-            new NewsItem(
-                "Новости сообщества NetBat2142",
-                "Обсуждения, события и жизнь нашего сообщества.",
-                "Community",
-                "Сообщество",
-                "24.11.2026",
-                "#49302F",
-                "COMMUNITY",
-                @"Сообщество NetBat2142 продолжает развиваться.
+            try
+            {
+                List<News>? cached =
+                    await ApiCacheService.LoadAsync<List<News>>(cacheFile);
 
-Следите за новостями, делитесь впечатлениями и приглашайте друзей возвращаться на поля сражений Battlefield 2142."
-            ),
+                if (cached != null)
+                {
+                    _news.Clear();
+                    _news.AddRange(cached);
 
-            new NewsItem(
-                "История Battlefield 2142",
-                "Вспоминаем путь игры от релиза до наших дней.",
-                "NetBat Team",
-                "История",
-                "20.11.2026",
-                "#34452D",
-                "BATTLEFIELD 2142",
-                @"Battlefield 2142 — игра, которая оставила заметный след в истории серии.
-
-От первых сражений между PAC и EU до современных проектов сообщества — история игры продолжается благодаря её поклонникам."
-            ),
-
-            new NewsItem(
-                "Планы дальнейшего развития проекта",
-                "Что мы хотим улучшить и добавить в NetBat2142.",
-                "NetBat Team",
-                "Разработка",
-                "15.11.2026",
-                "#3D3450",
-                "ROADMAP",
-                @"Работа над NetBat2142 продолжается.
-
-В планах — улучшение лаунчера, новые возможности, развитие инфраструктуры и дальнейшая поддержка сообщества."
-            )
-        });
+                    ConnectionState.Text = "Офлайн · кэш";
+                    Logger.Info($"News loaded from cache: {_news.Count}");
+                }
+                else
+                {
+                    ConnectionState.Text = "Нет соединения";
+                }
+            }
+            catch (Exception cacheException)
+            {
+                Logger.Error("Failed to load cached news.", cacheException);
+                ConnectionState.Text = "Нет соединения";
+            }
+        }
 
         ApplySearch();
 
         if (_news.Count > 0)
+        {
             ShowNews(_news[0]);
+        }
+        else
+        {
+            ClearDetails();
+        }
     }
 
     private void ApplySearch()
@@ -116,39 +145,66 @@ public partial class MainNewsView : View
 
         var filtered = _news.Where(news =>
             news.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            news.Description.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            news.Category.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            news.Text.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             news.Author.Contains(query, StringComparison.OrdinalIgnoreCase)
         ).ToList();
 
         NewsList.Children.Clear();
 
-        foreach (var news in filtered)
+        foreach (News news in filtered)
             NewsList.Children.Add(CreateNewsCard(news));
+
+        EmptyState.Text = _news.Count == 0
+            ? "Новости недоступны"
+            : "Новости не найдены";
 
         EmptyState.IsVisible = filtered.Count == 0;
     }
 
-    private Border CreateNewsCard(NewsItem news)
+    private Border CreateNewsCard(News news)
     {
+
+        var fallback = new TextBlock
+        {
+            Text = "NETBAT2142",
+            Foreground = Brushes.White,
+            FontSize = 17,
+            FontWeight = FontWeight.Bold,
+            TextWrapping = TextWrapping.Wrap,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(8)
+        };
+
+        var imageControl = new Image
+        {
+            Stretch = Stretch.UniformToFill,
+            IsVisible = false
+        };
+
+        var imageGrid = new Grid();
+        imageGrid.Children.Add(fallback);
+        imageGrid.Children.Add(imageControl);
+
         var image = new Border
         {
             Width = 165,
             Height = 105,
-            Background = Brush.Parse(news.Color),
+            Background = Brush.Parse("#25445C"),
             CornerRadius = new CornerRadius(4),
-            Child = new TextBlock
-            {
-                Text = news.ImageText,
-                Foreground = Brushes.White,
-                FontSize = 17,
-                FontWeight = FontWeight.Bold,
-                TextWrapping = TextWrapping.Wrap,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                TextAlignment = TextAlignment.Center
-            }
+            Child = imageGrid
         };
+
+        _ = LoadImageAsync(news.Image, imageControl, fallback);
+
+        string description = (news.Text ?? string.Empty)
+            .Replace("\r", " ")
+            .Replace("\n", " ")
+            .Trim();
+
+        if (description.Length > 145)
+            description = description[..145] + "...";
 
         var text = new StackPanel
         {
@@ -166,7 +222,7 @@ public partial class MainNewsView : View
 
         text.Children.Add(new TextBlock
         {
-            Text = news.Description,
+            Text = description,
             FontSize = 12,
             Opacity = 0.7,
             TextWrapping = TextWrapping.Wrap,
@@ -175,7 +231,7 @@ public partial class MainNewsView : View
 
         text.Children.Add(new TextBlock
         {
-            Text = $"{news.Author}  ·  {news.Category}  ·  {news.Date}",
+            Text = $"{GetAuthor(news)}  ·  {GetDate(news)}",
             FontSize = 10,
             Opacity = 0.55,
             TextWrapping = TextWrapping.Wrap
@@ -194,12 +250,12 @@ public partial class MainNewsView : View
 
         var card = new Border
         {
-            Padding = new Avalonia.Thickness(10),
+            Padding = new Thickness(10),
             Background = Brush.Parse(
                 _selectedNews == news ? "#554A4A4A" : "#33000000"),
             BorderBrush = Brush.Parse(
                 _selectedNews == news ? "#AAFFFFFF" : "#33FFFFFF"),
-            BorderThickness = new Avalonia.Thickness(1),
+            BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(5),
             Child = content,
             Cursor = new Cursor(StandardCursorType.Hand)
@@ -221,19 +277,128 @@ public partial class MainNewsView : View
         return card;
     }
 
-    private void ShowNews(NewsItem news)
+    private void ShowNews(News news)
     {
         _selectedNews = news;
 
         DetailTitle.Text = news.Title;
-        DetailMeta.Text = $"{news.Author}  ·  {news.Date}";
-        DetailCategory.Text = news.Category;
-        DetailContent.Text = news.Content;
+        DetailMeta.Text = $"{GetAuthor(news)}  ·  {GetDate(news)}";
+        DetailCategory.Text = "Новости";
+        DetailContent.Text = news.Text ?? string.Empty;
 
-        DetailImage.Background = Brush.Parse(news.Color);
-        DetailImageText.Text = news.ImageText;
+        DetailImage.Background = Brush.Parse("#25445C");
+
+        DetailImageControl.Source = null;
+        DetailImageControl.IsVisible = false;
+        DetailImageText.IsVisible = true;
+        DetailImageText.Text = "NETBAT2142";
+
+        _ = LoadImageAsync(
+            news.Image,
+            DetailImageControl,
+            DetailImageText,
+            news.Id);
 
         ApplySearch();
+    }
+
+    private void ClearDetails()
+    {
+        DetailTitle.Text = "Новости недоступны";
+        DetailMeta.Text = "";
+        DetailCategory.Text = "Новости";
+        DetailContent.Text = "Не удалось получить публикации с сервера.";
+
+        DetailImageControl.Source = null;
+        DetailImageControl.IsVisible = false;
+        DetailImageText.IsVisible = true;
+    }
+
+    private static string GetAuthor(News news)
+    {
+        return string.IsNullOrWhiteSpace(news.Author)
+            ? "NetBat Team"
+            : news.Author;
+    }
+
+    private static string GetDate(News news)
+    {
+        return news.CreatedAt == default
+            ? ""
+            : news.CreatedAt.ToLocalTime()
+                .ToString("dd.MM.yyyy", Locale.CurrentCulture);
+    }
+
+    private string ResolveImageUrl(string imagePath)
+    {
+        if (Uri.TryCreate(
+                imagePath,
+                UriKind.Absolute,
+                out Uri? absoluteUri) &&
+            (absoluteUri.Scheme == Uri.UriSchemeHttp ||
+             absoluteUri.Scheme == Uri.UriSchemeHttps))
+        {
+            return absoluteUri.AbsoluteUri;
+        }
+
+        var serverUri = new Uri(
+            Launcher.Server.ServerAddress.TrimEnd('/') + "/");
+
+        return new Uri(
+            serverUri,
+            imagePath.TrimStart('/')).AbsoluteUri;
+    }
+
+    private async Task LoadImageAsync(
+        string? imagePath,
+        Image target,
+        TextBlock fallback,
+        string? newsId = null)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath))
+            return;
+
+        try
+        {
+            string url = ResolveImageUrl(imagePath);
+
+            if (!ImageCache.TryGetValue(url, out Bitmap? bitmap))
+            {
+                using var response = await ImageHttpClient.GetAsync(url);
+                response.EnsureSuccessStatusCode();
+
+                using var stream =
+                    await response.Content.ReadAsStreamAsync();
+
+                using var memory = new MemoryStream();
+
+                await stream.CopyToAsync(memory);
+                memory.Position = 0;
+
+                var downloaded = new Bitmap(memory);
+
+                bitmap = ImageCache.GetOrAdd(url, downloaded);
+
+                if (!ReferenceEquals(bitmap, downloaded))
+                    downloaded.Dispose();
+            }
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (newsId != null &&
+                    _selectedNews?.Id != newsId)
+                    return;
+
+                target.Source = bitmap;
+                target.IsVisible = true;
+                fallback.IsVisible = false;
+            });
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(
+                $"Failed to load news image '{imagePath}': {ex.Message}");
+        }
     }
 
     private void SearchBox_OnTextChanged(
@@ -242,15 +407,4 @@ public partial class MainNewsView : View
     {
         ApplySearch();
     }
-
-    private record NewsItem(
-        string Title,
-        string Description,
-        string Author,
-        string Category,
-        string Date,
-        string Color,
-        string ImageText,
-        string Content
-    );
 }

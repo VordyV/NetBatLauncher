@@ -1,9 +1,14 @@
-﻿namespace NBL.Models;
+﻿
+namespace NBL.Models;
+
 public class GameVideoSettings
 {
     public int ResolutionWidth { get; set; } = 1920;
     public int ResolutionHeight { get; set; } = 1080;
     public int RefreshRate { get; set; } = 60;
+
+    public bool HasSavedResolution { get; set; }
+
     public int TerrainQuality { get; set; } = 3;
     public int GeometryQuality { get; set; } = 3;
     public int LightingQuality { get; set; } = 3;

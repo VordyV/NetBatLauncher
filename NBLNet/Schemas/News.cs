@@ -5,17 +5,23 @@ namespace NBLNet;
 public class News
 {
     [JsonPropertyName("id")]
-    public string Id { get; set; }
+    public string Id { get; set; } = string.Empty;
+
     [JsonPropertyName("title")]
-    public string Title { get; set; }
+    public string Title { get; set; } = string.Empty;
+
     [JsonPropertyName("text")]
-    public string Text { get; set; }
+    public string Text { get; set; } = string.Empty;
+
     [JsonPropertyName("account_name")]
-    public string Author { get; set; }
+    public string Author { get; set; } = string.Empty;
+
     [JsonPropertyName("created_at")]
     public DateTime CreatedAt { get; set; }
+
     [JsonPropertyName("modified")]
     public DateTime Modified { get; set; }
+
     [JsonPropertyName("image")]
-    public string Image { get; set; }
+    public string? Image { get; set; }
 }

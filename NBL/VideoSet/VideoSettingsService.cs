@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 using NBL.Models;
 namespace NBL.Services;
@@ -82,6 +83,14 @@ public class VideoSettingsService
             return;
         string[] lines =
             File.ReadAllLines(_videoConfigPath);
+        if (!lines.Any(line =>
+        line.StartsWith(
+            "VideoSettings.setResolution ",
+            StringComparison.OrdinalIgnoreCase)))
+        {
+            lines = lines.Append(
+                "VideoSettings.setResolution 1920x1080@60Hz").ToArray();
+        }
         SetLine(
             lines,
             "VideoSettings.setResolution",
@@ -120,8 +129,7 @@ public class VideoSettingsService
             lines,
             "VideoSettings.setTextureFilteringQuality",
             settings.TextureFilteringQuality.ToString());
-        SetLine(
-    lines,
+        SetLine(lines,
     "VideoSettings.setAntialiasing",
     settings.AntialiasingSamples switch
     {
@@ -178,6 +186,7 @@ public class VideoSettingsService
             int.Parse(match.Groups[2].Value);
         settings.RefreshRate =
             int.Parse(match.Groups[3].Value);
+        settings.HasSavedResolution = true;
     }
     private static int ParseAntialiasing(
         string value)
