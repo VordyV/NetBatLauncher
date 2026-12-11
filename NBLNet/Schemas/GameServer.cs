@@ -8,6 +8,8 @@ namespace NBLNet;
 
 public class GameServer
 {
+    private static readonly byte[] ChallengeRequest = [0xFE, 0xFD, 0x09, 0x04, 0x05, 0x06, 0x07];
+
     [JsonPropertyName("address")]
     public string Address { get; set; }
     [JsonPropertyName("query_port")]
@@ -16,41 +18,43 @@ public class GameServer
     public string? Name { get; set; }
 
     public Status? Status;
-    public long? Ping;
+
+    [JsonIgnore]
+    public TimeSpan? Ping { get; private set; }
 
     public async Task<bool> LoadData(int timeout = 3000)
     {
-        Task<long?> ping = MeasurePing(timeout);
         try
         {
             GameSpy4 query = new GameSpy4(this.Address, this.QueryPort, timeout: timeout);
             this.Status = await query.GetStatus();
-            this.Ping = await ping;
-            return true;
         }
         catch (Exception)
         {
             return false;
         }
+
+        this.Ping = await MeasurePingAsync(TimeSpan.FromMilliseconds(timeout));
+        return true;
     }
 
-    private async Task<long?> MeasurePing(int timeout)
+    private async Task<TimeSpan?> MeasurePingAsync(TimeSpan timeout)
     {
+        using Socket socket = new Socket(SocketType.Dgram, ProtocolType.Udp);
+        using CancellationTokenSource cts = new CancellationTokenSource(timeout);
+        byte[] reply = new byte[64];
+
         try
         {
-            using UdpClient udp = new UdpClient();
-            udp.Connect(this.Address, this.QueryPort);
-            using CancellationTokenSource cts = new CancellationTokenSource(timeout);
+            await socket.ConnectAsync(this.Address, this.QueryPort, cts.Token);
+            long start = Stopwatch.GetTimestamp();
+            await socket.SendAsync(ChallengeRequest, SocketFlags.None, cts.Token);
+            int received = await socket.ReceiveAsync(reply, SocketFlags.None, cts.Token);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
 
-            byte[] request = { 0xFE, 0xFD, 0x09, 0x04, 0x05, 0x06, 0x07 };
-            Stopwatch stopwatch = Stopwatch.StartNew();
-            await udp.SendAsync(request, cts.Token);
-            UdpReceiveResult reply = await udp.ReceiveAsync(cts.Token);
-            stopwatch.Stop();
-
-            return reply.Buffer.Length > 0 && reply.Buffer[0] == 0x09 ? stopwatch.ElapsedMilliseconds : null;
+            return received > 0 && reply[0] == 0x09 ? elapsed : null;
         }
-        catch (Exception)
+        catch (Exception e) when (e is SocketException or OperationCanceledException)
         {
             return null;
         }

@@ -263,8 +263,8 @@ public partial class MainGeneralView : View
                             ? $"{players} / {maxPlayers}"
                             : players.ToString();
 
-                        row.PingValue = gameServer.Ping ?? 0;
-                        row.Ping = gameServer.Ping.HasValue ? $"{gameServer.Ping} ms" : "—";
+                        row.PingValue = (long)(gameServer.Ping?.TotalMilliseconds ?? 0);
+                        row.Ping = gameServer.Ping is { } ping ? $"{ping.TotalMilliseconds:0} ms" : "—";
 
                         row.IsFavorite = _favorites.Contains(row.FavoriteKey);
 
