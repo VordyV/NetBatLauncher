@@ -540,10 +540,16 @@ public class ClientUpdateService
         return response.Maps;
     }
     public async Task<GameManifest> GetMapManifestAsync(
-    string server, string gameId, string mapId, CancellationToken token = default)
+      string server,
+      string gameId,
+      string modId,
+      string mapId,
+      CancellationToken token = default)
     {
         string url = $"{server.TrimEnd('/')}/api/games/maps/files/manifest" +
-            $"?gameid={Uri.EscapeDataString(gameId)}&mapid={Uri.EscapeDataString(mapId)}";
+            $"?gameid={Uri.EscapeDataString(gameId)}" +
+            $"&modid={Uri.EscapeDataString(modId)}" +
+            $"&mapid={Uri.EscapeDataString(mapId)}";
 
         Logger.Info($"Getting map manifest: map={mapId}, url={url}");
 
@@ -594,7 +600,7 @@ public class ClientUpdateService
             Logger.Info($"Installing map: {map.Name} ({mapId})");
 
             GameManifest manifest = await GetMapManifestAsync(
-                server, gameId, mapId, token);
+                server, gameId, game.DefaultModId, mapId, token);
 
             string levelsPath = Path.Combine(
      gamePath, "mods", "bf2142", "Levels");
