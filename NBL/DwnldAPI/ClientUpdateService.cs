@@ -519,10 +519,13 @@ public class ClientUpdateService
         return info;
     }
     public async Task<List<GameMapInfo>> GetGameMapsAsync(
-    string server, string gameId, CancellationToken token = default)
+     string server, string gameId, string modId,
+     CancellationToken token = default)
     {
         string url = $"{server.TrimEnd('/')}/api/games/maps" +
-            $"?default_only=false&limit=50&offset=0&gameid={Uri.EscapeDataString(gameId)}";
+            $"?default_only=false&limit=50&offset=0" +
+            $"&gameid={Uri.EscapeDataString(gameId)}" +
+            $"&modid={Uri.EscapeDataString(modId)}";
 
         Logger.Info($"Getting game maps: {url}");
 
@@ -564,7 +567,11 @@ public class ClientUpdateService
     CancellationToken token = default)
     {
         GameApiInfo game = await GetGameInfoAsync(server, gameId, token);
-        List<GameMapInfo> maps = await GetGameMapsAsync(server, gameId, token);
+        if (string.IsNullOrWhiteSpace(game.DefaultModId))
+            throw new InvalidDataException("Default mod ID is not specified.");
+
+        List<GameMapInfo> maps = await GetGameMapsAsync(
+            server, gameId, game.DefaultModId, token);
 
         var mapsById = maps.ToDictionary(
             m => m.MapId,
