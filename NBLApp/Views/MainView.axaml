@@ -7,6 +7,7 @@
              xmlns:u="https://irihi.tech/ursa"
 			 x:DataType="local:MainView"
              x:Name="Root"
+             xmlns:html="clr-namespace:TheArtOfDev.HtmlRenderer.Avalonia;assembly=Avalonia.HtmlRenderer"
 			 xmlns:loc="clr-namespace:NBLApp.Localization"
              x:Class="NBLApp.Views.MainView">
 	<Grid ColumnDefinitions="Auto, *" RowDefinitions="Auto, *">
@@ -107,7 +108,10 @@
 					<TextBlock Grid.Column="5" Grid.Row="1" Name="PlatformAccessStatus" Text="-" TextAlignment="Center"/>                
 				</Grid>                      
             </ScrollViewer>
-            <ContentControl Grid.Row="0" Name="MainContent"/>
+	        <Grid Grid.Row="0" RowDefinitions="Auto, *">
+		        <StackPanel Name="StackPanelNotifi" Spacing="3"/>
+		        <ContentControl Grid.Row="1" Name="MainContent"/>
+	        </Grid>
         </Grid>
     </Grid>
 </UserControl>
