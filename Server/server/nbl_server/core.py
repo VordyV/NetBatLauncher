@@ -5,7 +5,14 @@ from contextlib import asynccontextmanager
 from fastapi.responses import JSONResponse
 from tortoise import Tortoise
 from .views import router
-from .services import *
+from .services import (
+	FileManifestService, FileService, GameClientService, GameDisclaimerService,
+	GameMapModeSizeService, GameMapService, GameModService, GameServerService,
+	GameService, ManifestDownloadSessionService, NewsService,
+	PermanentNotificationService, StorageTaskService,
+)
+from .service_exceptions import GameServerAddressPortDuplSException, NotFoundSException, ServiceException
+from .schemes import GameServers
 from .models import *
 from .admin_panel_views import GameAPView, FileManifestAPView, StorageTaskAPView, FileAPView, GameModAPView, GameClientAPView, GameServerAPView, NewsAPView, GameMapAPView, PermanentNotificationAPView
 from .storage import LocalStorage, Storage
@@ -18,9 +25,12 @@ from opengsq.protocols.battlefield2 import Battlefield2
 from fastapi.responses import Response
 from .server_status import ServerStatus
 from .resumable_uploads import ResumableUploadManager, register_resumable_upload_routes
+from loguru import logger
 import os
 import nbl_server
 import ipaddress
+import traceback
+
 
 class NetBatLauncherServer:
 
@@ -42,10 +52,11 @@ class NetBatLauncherServer:
 		self.__news_service = NewsService(self)
 		self.__file_service = FileService(self)
 		self.__game_map_service = GameMapService(self)
+		self.__game_map_mode_size_service = GameMapModeSizeService(self)
 		self.__permanent_notification_service = PermanentNotificationService(self)
 		self.__resumable_uploads = ResumableUploadManager(Path(os.getenv("STORAGE_DIR")).expanduser().resolve())
 		self.__task_scheduler = AsyncIOScheduler()
-		self.__player_count: dict[str, int] = {}
+		self.__player_count: dict[tuple[str, str], int] = {}
 		self.__status: ServerStatus = ServerStatus.ok
 		self.__storages = {
 			"local": LocalStorage
@@ -56,6 +67,7 @@ class NetBatLauncherServer:
 		self.__tsl.app.include_router(router)
 
 		self.__app.add_exception_handler(ServiceException, self._service_exception_handler)
+		self.__app.add_exception_handler(Exception, self._on_handler_exc)
 		self.__app.add_exception_handler(404, self._on_handler_exc_404)
 
 		storage = os.getenv("STORAGE", "local")
@@ -144,10 +156,13 @@ class NetBatLauncherServer:
 	def file_service(self) -> FileService: return self.__file_service
 
 	@property
-	def player_count(self) -> dict[str, int]: return self.__player_count
+	def player_count(self) -> dict[tuple[str, str], int]: return self.__player_count
 
 	@property
 	def game_map_service(self) -> GameMapService: return self.__game_map_service
+
+	@property
+	def game_map_mode_size_service(self) -> GameMapModeSizeService: return self.__game_map_mode_size_service
 
 	@property
 	def permanent_notification_service(self) -> PermanentNotificationService: return self.__permanent_notification_service
@@ -162,48 +177,102 @@ class NetBatLauncherServer:
 	async def _on_handler_exc_404(self, request, exc):
 		return Response(status_code=404)
 
+	async def _on_handler_exc(self, request, exc):
+		user_agent = request.headers.get("user-agent", "")
+		addr = request.client.host
+		logger.error(f"{request.url.path}: client: {addr} ({user_agent}): {exc}")
+		logger.trace("".join(traceback.format_exception(exc)))
+
 	async def _on_task_gss(self):
-		clients = await self.game_client_service.get_all(None)
-		for client in clients.clients:
-			if not client.ms_address or not client.ms_enckey: continue
-			try:
-				data = await GameServerScanner.get_server_list(host=client.ms_address, port=28910, key=client.ms_enckey, timeout=5.0)
-				if not data: continue
-				for serv in data["servers"]:
-
-					ip = serv.get("ip")
-					port = serv.get("port")
-
-					if not ip or not self._is_allowed_game_server_ip(ip):
-						continue
-
-					if not isinstance(port, int) or not 1 <= port <= 65535:
-						continue
-
-					try:
-						await self.game_server_service.add(client_id=client.ident, address=ip, query_port=port, name=serv.get("data", {}).get("hostname", ""))
-					except GameServerAddressPortDuplSException:
-						continue
-					except Exception as e:
-						pass
-			except Exception as e:
+		clients = await self.game_client_service.get_all_for_monitoring()
+		logger.info("Polling master servers to obtain lists of game servers...")
+		n_s = 0
+		n_c = 0
+		n_ss = 0
+		for client in clients:
+			if not client.master_server_address or not client.master_server_enctypex_key:
+				logger.debug(f"Ignoring the MS poll for this game '{client.game_ident}' client '{client.ident}'")
 				continue
 
-	async def _on_task_player_count(self):
-		for client in await GameClientModel.filter().all():
+			logger.debug(f"Polling game '{client.game_ident}' client '{client.ident}'")
 
+			try:
+				data = await GameServerScanner.get_server_list(
+					host=client.master_server_address,
+					port=28910,
+					key=client.master_server_enctypex_key,
+					timeout=5.0,
+				)
+				if not data:
+					logger.debug(f"Ignoring this client because its MS did not return a list of game servers. There is no data from it.")
+					continue
+				for serv in data["servers"]:
+					ip = serv.get("ip")
+					port = serv.get("port")
+					name = serv.get("data", {}).get("hostname", "")
+					if not ip or not self._is_allowed_game_server_ip(ip):
+						logger.debug(f"Ignoring this game server because it has an invalid host. host: {ip}, query port: {port}, name: '{name}'")
+						continue
+					if not isinstance(port, int) or not 1 <= port <= 65535:
+						logger.debug(f"Ignoring this game server because it has an invalid query port. host: {ip}, query port: {port}, name: '{name}'")
+						continue
+					try:
+						await self.game_server_service.create_for_client(
+							game_ident=client.game_ident,
+							client_ident=client.ident,
+							address=ip,
+							query_port=port,
+							name=name,
+						)
+						n_s += 1
+						logger.info(f"Added new game server. host: {ip}, query port: {port}, name: {name}")
+					except GameServerAddressPortDuplSException:
+						logger.debug(f"Ignoring this game server because it is already recorded in the DB. host: {ip}, query port: {port}, name: '{name}'")
+						n_ss += 1
+						continue
+					except Exception as err:
+						logger.error(f"Failed to add the game server: {err}")
+						logger.trace("".join(traceback.format_exception(err)))
+						continue
+				n_c += 1
+			except Exception as err:
+				logger.error(f"Failed to poll the master server: {err}")
+				logger.trace("".join(traceback.format_exception(err)))
+				continue
+		logger.info(f"Polling of clients' master servers completed. Polled {n_c} clients and received {n_s} game servers, {n_ss} duplicates skipped")
+
+	async def _on_task_player_count(self):
+		logger.info("Polling game clients for the current player count on their game servers...")
+
+		clients = await self.game_client_service.get_all_for_monitoring()
+		servers_by_game: dict[str, GameServers] = {}
+		for game_ident in {client.game_ident for client in clients}:
+			servers_by_game[game_ident] = await self.game_server_service.get_all(game_ident)
+
+		for client in clients:
 			num = 0
-			for server in await GameServerModel.filter(client=client).all():
+			servers = servers_by_game[client.game_ident].servers
+			for server in servers:
+				if server.clientid != client.ident:
+					continue
+
+				logger.info(f"Polling of game server {server.address}:{server.query_port} of game '{client.game_ident}' client '{client.ident}'")
+
 				try:
 					gs3 = Battlefield2(host=server.address, port=server.query_port, timeout=3.0)
 					data = await gs3.get_status()
 					num += int(data.info.get("numplayers", 0))
 				except TimeoutError:
+					logger.error(f"Polling of game server {server.address}:{server.query_port} failed, no response")
 					continue
-				except Exception as e:
-					print(4, e)
+				except Exception as err:
+					logger.error(f"Failed to poll the game server {server.address}:{server.query_port}: {err}")
+					logger.trace("".join(traceback.format_exception(err)))
 
-			self.__player_count[client.ident] = num
+			logger.info(f"Game client has {num} players")
+			self.__player_count[(client.game_ident, client.ident)] = num
+
+		logger.info("Polling of game clients for the current player count on their game servers has been completed")
 
 	async def _service_exception_handler(self, request: Request, exc: ServiceException) -> JSONResponse:
 		status_code = 404 if isinstance(exc, NotFoundSException) else 400
@@ -211,6 +280,7 @@ class NetBatLauncherServer:
 
 	@asynccontextmanager
 	async def _lifespan(self, app: FastAPI):
+		logger.info("Starting the server...")
 		app.state.core = self
 
 		await RegisterTortoise(db_url=self.__db_url, modules={'models': ['tessellock.models', 'tessellock.sadaps', 'nbl_server.models']}, timezone=self.__timezone)
@@ -228,12 +298,16 @@ class NetBatLauncherServer:
 		self.__tsl.admin_panel.add_view(FileAPView(self, FileModel, icon="fa-solid fa-file"))
 		self.__tsl.admin_panel.add_view(StorageTaskAPView(self, StorageTaskModel, icon="fa-solid fa-list-ul"))
 		self.__tsl.admin_panel.add_view(FileManifestAPView(self, FileManifestModel, icon="fa-solid fa-file-contract"))
+
 		await self.__tsl.start()
 		self.__task_scheduler.start()
 		self.__tsl.admin_panel.app.state.core = self
 		register_resumable_upload_routes(self.__tsl.admin_panel.app, self.__resumable_uploads)
 		await self.__resumable_uploads.cleanup_expired()
+		logger.info("Running")
 		yield
+		logger.info("Stopping the server...")
 		await self.__tsl.stop()
 		self.__task_scheduler.shutdown()
 		await Tortoise.close_connections()
+		logger.info("Stopped")

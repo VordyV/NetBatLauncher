@@ -384,6 +384,10 @@ class Storage:
 		return removed
 
 	@classmethod
+	async def physical_exists(cls, ident: str) -> bool:
+		return await cls.on_physical_exists(ident)
+
+	@classmethod
 	async def on_add(cls, data: bytes | str, ident: str) -> str:
 		raise NotImplementedError
 
@@ -393,6 +397,10 @@ class Storage:
 
 	@classmethod
 	async def on_remove(cls, ident: str) -> bool:
+		raise NotImplementedError
+
+	@classmethod
+	async def on_physical_exists(cls, ident: str) -> bool:
 		raise NotImplementedError
 
 	@classmethod
@@ -459,3 +467,8 @@ class LocalStorage(Storage):
 			return False
 		path.unlink()
 		return True
+
+	@classmethod
+	async def on_physical_exists(cls, ident: str) -> bool:
+		path = Path(cls.dir) / ident
+		return path.exists()

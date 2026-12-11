@@ -63,6 +63,7 @@ class GameMLTextModel(MultiLangText):
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_game_mlt"
+		unique_together = (("game", "lang_code"),)
 
 class StorageTaskModel(Model):
 	id = fields.IntField(primary_key=True)
@@ -90,6 +91,7 @@ class GameClientModel(Model):
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_game_client"
+		unique_together = (("game", "ident"),)
 
 	async def __admin_repr__(self, request) -> str:
 		await self.fetch_related("game")
@@ -107,6 +109,7 @@ class GameServerModel(Model):
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_game_server"
+		unique_together = (("client", "address", "query_port"),)
 
 class GameModModel(Model):
 	id = fields.IntField(primary_key=True)
@@ -122,6 +125,7 @@ class GameModModel(Model):
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_game_mod"
+		unique_together = (("game", "ident"),)
 
 	def __admin_repr__(self, request) -> str: return f"{self.name}"
 
@@ -160,6 +164,9 @@ class NewsMLTextModel(MultiLangText):
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_news_mlt"
+		unique_together = (("news", "lang_code"),)
+
+	#def __admin_repr__(self, request) -> str: return f"{self.name}"
 
 class GameMapModel(Model):
 	id = fields.IntField(primary_key=True)
@@ -187,6 +194,7 @@ class MapDescriptionMLTextModel(MultiLangText):
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_map_description_mlt"
+		unique_together = (("map", "lang_code"),)
 
 class GameMapModeSizeModel(Model):
 	id = fields.IntField(primary_key=True)
@@ -215,3 +223,4 @@ class PermanentNotificationMLTextModel(MultiLangText):
 
 	class Meta:
 		table=f"{_PREFIX_MODEL}_perm_notifi_mlt"
+		unique_together = (("notification", "lang_code"),)

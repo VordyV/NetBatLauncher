@@ -8,3 +8,4 @@ class ManifestNotFoundSException(NotFoundSException): pass
 class GameServerAddressPortDuplSException(ServiceException): pass
 class GameServerNameDuplSException(ServiceException): pass
 class GameMapNotFoundSException(NotFoundSException): pass
+class ModelIdentAmbiguousSException(ServiceException): pass

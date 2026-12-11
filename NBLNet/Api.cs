@@ -157,15 +157,15 @@ public class Api
         return int.Parse(rowData);
     }
 
-    public async Task<GameMap> GetGameMap(string gameId, string mapId)
+    public async Task<GameMap> GetGameMap(string gameId, string modId, string mapId)
     {
-        string rowData = await this.Request(HttpMethod.Get, $"/api/games/map?gameid={gameId}&mapid={mapId}");
+        string rowData = await this.Request(HttpMethod.Get, $"/api/games/map?gameid={gameId}&mapid={mapId}&modid={modId}");
         return JsonSerializer.Deserialize<GameMap>(rowData)!;
     }
     
-    public async Task<GameMap[]> GetGameMaps(string gameId)
+    public async Task<GameMap[]> GetGameMaps(string gameId, string modId)
     {
-        string rowData = await this.Request(HttpMethod.Get, $"/api/games/maps?gameid={gameId}");
+        string rowData = await this.Request(HttpMethod.Get, $"/api/games/maps?gameid={gameId}&modid={modId}");
         List<GameMap> gameMaps = new();
         
         using JsonDocument doc = JsonDocument.Parse(rowData);
