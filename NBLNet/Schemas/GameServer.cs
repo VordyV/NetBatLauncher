@@ -19,11 +19,11 @@ public class GameServer
     {
         try
         {
-            GameSpy3 gs3 = new GameSpy3(this.Address, this.QueryPort, timeout: timeout);
-            this.Status = await gs3.GetStatus();
+            GameSpy4 query = new GameSpy4(this.Address, this.QueryPort, timeout: timeout);
+            this.Status = await query.GetStatus();
             return true;
         }
-        catch (Exception e)
+        catch (Exception)
         {
             return false;
         }

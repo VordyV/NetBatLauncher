@@ -20,12 +20,12 @@ public class GameClient
     public bool HasFiles { get; set; }
     [JsonPropertyName("reference")]
     public bool HasReference { get; set; }
-    [JsonPropertyName("address")]
+    [JsonPropertyName("ms_address")]
     public string? MasterServerAddress { get; set; }
 
     public async Task<long> DetermineDelay()
     {
-        if (this.MasterServerAddress == null) return -1;
+        if (string.IsNullOrWhiteSpace(this.MasterServerAddress)) return -1;
         using Ping pingSender = new Ping();
         PingReply reply = await pingSender.SendPingAsync(this.MasterServerAddress, 5000);
         if (reply.Status != IPStatus.Success) return -1;
