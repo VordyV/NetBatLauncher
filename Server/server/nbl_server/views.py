@@ -196,7 +196,6 @@ async def storage_manifest(ctx: CtxField, manifestid: ManifestTaskIdField) -> Ma
 
 @router.get("/heartbeat")
 async def heartbeat(ctx: CtxField) -> ServerStatus:
-	raise Exception()
 	return ctx.core.status
 
 
