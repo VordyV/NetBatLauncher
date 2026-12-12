@@ -141,12 +141,7 @@
                            FontWeight="Bold"
                            Foreground="#82909E"/>
 
-				<TextBlock Name="DetailContent"
-                           Text="Выберите публикацию из списка слева."
-                           FontSize="15"
-                           LineHeight="24"
-                           Foreground="#D5DCE4"
-                           TextWrapping="Wrap"/>
+				<ContentControl Name="DetailContent"/>
 
 			</StackPanel>
 		</ScrollViewer>

@@ -32,6 +32,7 @@ public partial class MainView : View
     protected Launcher Launcher;
     protected bool isLoaded = false;
     protected bool isUpdatingClients = false;
+    private bool isInitializing = false;
     private bool isSyncingClients;
     private bool clientSyncFailed;
     private GameMod[] availableMods = [];
@@ -68,77 +69,110 @@ public partial class MainView : View
 
     protected async Task OnLoaded()
     {
-        try { ProfileService.GetActiveProfilesPath(); }
-        catch (Exception ex)
-        {
-            Logger.Error("Profiles preparation failed.", ex);
-            Notify.ShowError(Locale.Get("ClientChangeFailed"), ex.Message);
-        }
+        if (isLoaded || isInitializing)
+            return;
+
+        isInitializing = true;
 
         try
         {
-            foreach (var notifi in await this.Launcher.Server.GetNotifications(langCode: Locale.CurrentCulture.TwoLetterISOLanguageName))
-            {
-                this.ShowPermNotifi(notifi.Text, notifi.IsCritical ? NotificationType.Error : NotificationType.Information);
-            }
-        }
-        catch (Exception e)
-        {
-            Logger.Error($"Failed to display perm notifications: {e.Message}");
-        }
-
-
-        await Game.CheckInstall();
-
-
-        if (Game.IsInstall)
-        {
             try
             {
-
-                Game.GetCurrentClient();
-
+                ProfileService.GetActiveProfilesPath();
             }
-            catch (GameNotSetRegistryException)
+            catch (Exception ex)
             {
-                Logger.Warning("Current client not selected.");
+                Logger.Error("Profiles preparation failed.", ex);
+                Notify.ShowError(Locale.Get("ClientChangeFailed"), ex.Message);
             }
 
-            var clients = await Game.GetClients();
+            _ = LoadPermanentNotificationsAsync();
 
+            await Game.CheckInstall();
 
-            await UpdateClients(clients);
+            if (Game.IsInstall)
+            {
+                try
+                {
+                    Game.GetCurrentClient();
+                }
+                catch (GameNotSetRegistryException)
+                {
+                    Logger.Warning("Current client not selected.");
+                }
 
+                var clients = await Game.GetClients();
+
+                await UpdateClients(clients);
+
+                await SyncInstalledClientsAsync(clients);
+
+                clients = await Game.GetClients();
+                await UpdateClients(clients);
+            }
+            else
+            {
+                await UpdateClients([]);
+            }
+
+            await UpdateMods();
+            await UpdatePlatformStatus();
+
+            isLoaded = true;
+
+            _ = UpdateLabelPlayers();
+            _ = UpdateLabelPing();
+
+            await UpdateButtonMA(Game.Status);
         }
-        else
+        finally
         {
-
-            await UpdateClients([]);
-
+            isInitializing = false;
         }
-
-        await UpdateMods();
-        await UpdatePlatformStatus();
-
-        isLoaded = true;
-
-        _ = UpdateLabelPlayers();
-        _ = UpdateLabelPing();
-
-        await UpdateButtonMA(Game.Status);
-
     }
+    private async Task LoadPermanentNotificationsAsync()
+    {
+        try
+        {
+            var notifications = await Launcher.Server.GetNotifications(
+                Locale.CurrentCulture.TwoLetterISOLanguageName);
 
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                StackPanelNotifi.Children.Clear();
+
+                foreach (var notification in notifications)
+                {
+                    ShowPermNotifi(
+                        notification.Text,
+                        notification.IsCritical
+                            ? NotificationType.Error
+                            : NotificationType.Information);
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning(
+                $"Failed to load permanent notifications: {ex.Message}");
+        }
+    }
     public void ShowPermNotifi(string text, NotificationType type)
     {
         Banner banner = new Banner() {HorizontalContentAlignment = HorizontalAlignment.Left, CanClose = true, Type = type};
         banner.Content = new HtmlPanel() {Text = $"<html><head><style>body {{color:white; margin: 0px; padding: 0px;}} p {{margin: 0px; padding: 0px;}}</style></head><body>{text}</body></html>"}; //<html><head><style>body {color:white;} p {margin: 0px; padding: 0px;}</style></head><body><p>1213</p></body></html>
         this.StackPanelNotifi.Children.Add(banner);
     }
-    
+
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
-        Dispatcher.UIThread.Post(RefreshLocalization);
+        Dispatcher.UIThread.Post(() =>
+        {
+            RefreshLocalization();
+
+            if (isLoaded)
+                _ = LoadPermanentNotificationsAsync();
+        });
     }
     private void MainTabs_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
@@ -189,18 +223,25 @@ public partial class MainView : View
             var update = new ClientUpdateService();
             int checkedClients = 0;
 
-            foreach (string id in new[] { "respy", "novgames" })
+            foreach (var client in clients)
             {
-                if (!clients.Any(c => c.ID.Equals(id, StringComparison.OrdinalIgnoreCase)))
+                string id = client.ID;
+
+                if (string.IsNullOrWhiteSpace(id) ||
+                    id.Equals(Launcher.ClientId, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 checkedClients++;
 
                 try
                 {
-                    await update.SyncClientAsync(Launcher.ServerAddress, Game.Id, Game.GetPath(), id);
+                    await update.SyncClientAsync(
+                        Launcher.ServerAddress,
+                        Game.Id,
+                        Game.GetPath(),
+                        id);
+
                     Logger.Info($"Client synchronization completed: {id}");
-                    //Notify.ShowInfo("Синхронизация завершена", $"{id}: проверка файлов выполнена успешно.");
                 }
                 catch (Exception ex)
                 {
@@ -211,7 +252,7 @@ public partial class MainView : View
             }
 
             if (checkedClients == 0)
-                Logger.Info("Client synchronization skipped: no Respy or NovGames installation found.");
+                Logger.Info("Client synchronization skipped: no additional clients installed.");
         }
         finally
         {
@@ -425,6 +466,7 @@ public partial class MainView : View
          ? client.Ident
          : client.Name,
                     Name = $"ComboBoxItemClients_{client.Ident}",
+                    Tag = client.Ident,
                     Foreground = IsClientInstalled(client.Ident)
          ? Brushes.White
          : Brushes.Gray
@@ -583,6 +625,32 @@ public partial class MainView : View
 
                             break;
                         }
+                        string currentClient;
+
+                        try
+                        {
+                            currentClient = Game.GetCurrentClient();
+                        }
+                        catch
+                        {
+                            currentClient = Launcher.ClientId;
+                        }
+
+                        if (!currentClient.Equals(clientId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            Logger.Info($"Launch requires client switch: {currentClient} -> {clientId}");
+
+                            await SwitchClientWithProfilesAsync(clientId);
+                        }
+
+                        string activeClient = Game.GetCurrentClient();
+
+                        if (!activeClient.Equals(clientId, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidOperationException(
+                                $"Не удалось переключить платформу. Выбрана: {clientId}, активна: {activeClient}");
+
+                        Logger.Info($"Launching game with client: {activeClient}");
+
                         await Game.Launch();
                         break;
                     }

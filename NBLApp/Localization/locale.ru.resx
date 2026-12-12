@@ -651,4 +651,10 @@
   <data name="NotificationsLoadFailed" xml:space="preserve">
     <value>Не удалось загрузить уведомления</value>
   </data>
+  <data name="InstallCompatibilityWarningTitle" xml:space="preserve">
+    <value>ВНИМАНИЕ!</value>
+  </data>
+  <data name="InstallCompatibilityWarning" xml:space="preserve">
+    <value>Лаунчер несовместим со старыми версиями Battlefield 2142. Для корректной работы выберите новую, пустую папку для чистой установки игры.</value>
+  </data>
 </root>

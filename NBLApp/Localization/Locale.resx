@@ -651,4 +651,10 @@
   <data name="NotificationsLoadFailed" xml:space="preserve">
     <value>Failed to load notifications</value>
   </data>
+  <data name="InstallCompatibilityWarningTitle" xml:space="preserve">
+    <value>WARNING!</value>
+  </data>
+  <data name="InstallCompatibilityWarning" xml:space="preserve">
+    <value>This launcher is not compatible with older existing installations of Battlefield 2142. Please select a new, empty folder for a clean installation.</value>
+  </data>
 </root>
