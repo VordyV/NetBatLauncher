@@ -26,6 +26,7 @@ public class Api
         using HttpResponseMessage response = await this._httpClient.SendAsync(request);
         
         if (response.StatusCode == HttpStatusCode.NotFound) throw new NotFountException(); // 404
+        if (response.StatusCode == HttpStatusCode.InternalServerError) throw new ServerErrorException(); // 500
         
         return await response.Content.ReadAsStringAsync();
     }
