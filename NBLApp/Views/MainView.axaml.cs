@@ -17,6 +17,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia.Controls.Notifications;
+using Avalonia.Layout;
+using TheArtOfDev.HtmlRenderer.Avalonia;
 using Ursa.Controls;
 using Game = NBL.Game;
 
@@ -72,6 +75,17 @@ public partial class MainView : View
             Notify.ShowError(Locale.Get("ClientChangeFailed"), ex.Message);
         }
 
+        try
+        {
+            foreach (var notifi in await this.Launcher.Server.GetNotifications(langCode: Locale.CurrentCulture.TwoLetterISOLanguageName))
+            {
+                this.ShowPermNotifi(notifi.Text, notifi.IsCritical ? NotificationType.Error : NotificationType.Information);
+            }
+        }
+        catch (Exception e)
+        {
+            Logger.Error($"Failed to display perm notifications: {e.Message}");
+        }
 
 
         await Game.CheckInstall();
@@ -114,6 +128,14 @@ public partial class MainView : View
         await UpdateButtonMA(Game.Status);
 
     }
+
+    public void ShowPermNotifi(string text, NotificationType type)
+    {
+        Banner banner = new Banner() {HorizontalContentAlignment = HorizontalAlignment.Left, CanClose = true, Type = type};
+        banner.Content = new HtmlPanel() {Text = $"<html><head><style>body {{color:white; margin: 0px; padding: 0px;}} p {{margin: 0px; padding: 0px;}}</style></head><body>{text}</body></html>"}; //<html><head><style>body {color:white;} p {margin: 0px; padding: 0px;}</style></head><body><p>1213</p></body></html>
+        this.StackPanelNotifi.Children.Add(banner);
+    }
+    
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         Dispatcher.UIThread.Post(RefreshLocalization);
