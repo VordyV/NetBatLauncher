@@ -1,5 +1,4 @@
-﻿
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -14,10 +13,14 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
+using System.Drawing.Printing;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using TheArtOfDev.HtmlRenderer.Avalonia;
 
 namespace NBLApp.Views;
 
@@ -160,7 +163,42 @@ public partial class MainNewsView : View
 
         EmptyState.IsVisible = filtered.Count == 0;
     }
+    private static string BuildNewsHtml(string? content)
+    {
+        content ??= string.Empty;
 
+        return "<html><head><style>" +
+               "body { color: #D5DCE4; font-family: Arial; font-size: 15px; margin: 0; padding: 0; }" +
+               "p { margin-top: 0; margin-bottom: 12px; }" +
+               "a { color: #70B7FF; }" +
+               "img { max-width: 100%; }" +
+               "</style></head><body>" +
+               content +
+               "</body></html>";
+    }
+    private static string GetPlainText(string? html)
+    {
+        if (string.IsNullOrWhiteSpace(html))
+            return string.Empty;
+
+        html = Regex.Replace(
+            html,
+            @"<(script|style)\b[^>]*>.*?</\1>",
+            " ",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+
+        html = Regex.Replace(
+            html,
+            @"<\s*(br|/p|/div|/li|/h[1-6])\b[^>]*>",
+            " ",
+            RegexOptions.IgnoreCase);
+
+        html = Regex.Replace(html, @"<[^>]+>", " ");
+
+        html = WebUtility.HtmlDecode(html);
+
+        return Regex.Replace(html, @"\s+", " ").Trim();
+    }
     private Border CreateNewsCard(News news)
     {
 
@@ -198,10 +236,7 @@ public partial class MainNewsView : View
 
         _ = LoadImageAsync(news.Image, imageControl, fallback);
 
-        string description = (news.Text ?? string.Empty)
-            .Replace("\r", " ")
-            .Replace("\n", " ")
-            .Trim();
+        string description = GetPlainText(news.Text);
 
         if (description.Length > 145)
             description = description[..145] + "...";
@@ -284,7 +319,10 @@ public partial class MainNewsView : View
         DetailTitle.Text = news.Title;
         DetailMeta.Text = $"{GetAuthor(news)}  ·  {GetDate(news)}";
         DetailCategory.Text = "Новости";
-        DetailContent.Text = news.Text ?? string.Empty;
+        DetailContent.Content = new HtmlPanel
+        {
+            Text = BuildNewsHtml(news.Text)
+        };
 
         DetailImage.Background = Brush.Parse("#25445C");
 
@@ -307,7 +345,10 @@ public partial class MainNewsView : View
         DetailTitle.Text = "Новости недоступны";
         DetailMeta.Text = "";
         DetailCategory.Text = "Новости";
-        DetailContent.Text = "Не удалось получить публикации с сервера.";
+        DetailContent.Content = new HtmlPanel
+        {
+            Text = BuildNewsHtml("Не удалось получить публикации с сервера.")
+        };
 
         DetailImageControl.Source = null;
         DetailImageControl.IsVisible = false;
