@@ -711,13 +711,13 @@ public partial class MainView : View
         try
         {
             GameClient client = await this.Launcher.Server.GetGameClient("bf2142", this.GetSelectedClientId());
-            long delay = await client.DetermineDelay();
-            await Dispatcher.UIThread.InvokeAsync(() => { this.Ping.Text = $" {delay} ms"; });
+            TimeSpan? delay = await client.DetermineDelay();
+            await Dispatcher.UIThread.InvokeAsync(() => { this.Ping.Text = delay is { } ping ? $"{ping.TotalMilliseconds:0} ms" : "—"; });
 
         }
         catch (Exception e)
         {
-            await Dispatcher.UIThread.InvokeAsync(() => { this.Ping.Text = "-1"; });
+            await Dispatcher.UIThread.InvokeAsync(() => { this.Ping.Text = "—"; });
         }
         finally
         {

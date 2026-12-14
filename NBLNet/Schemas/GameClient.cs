@@ -1,7 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Net;
 using System.Text.Json.Serialization;
-using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -10,6 +9,11 @@ namespace NBLNet;
 
 public class GameClient
 {
+    private const int AvailabilityPort = 27900;
+    private static readonly TimeSpan DelayTimeout = TimeSpan.FromSeconds(5);
+    private static readonly byte[] AvailabilityRequest = [0x09, 0x00, 0x00, 0x00, 0x00, .. "stella"u8, 0x00];
+    private static readonly byte[] AvailabilityReplyHeader = [0xFE, 0xFD, 0x09];
+
     [JsonPropertyName("ident")]
     public string Id { get; set; }
     [JsonPropertyName("name")]
@@ -23,13 +27,28 @@ public class GameClient
     [JsonPropertyName("ms_address")]
     public string? MasterServerAddress { get; set; }
 
-    public async Task<long> DetermineDelay()
+    public async Task<TimeSpan?> DetermineDelay()
     {
-        if (string.IsNullOrWhiteSpace(this.MasterServerAddress)) return -1;
-        using Ping pingSender = new Ping();
-        PingReply reply = await pingSender.SendPingAsync(this.MasterServerAddress, 5000);
-        if (reply.Status != IPStatus.Success) return -1;
-        return reply.RoundtripTime;
+        if (string.IsNullOrWhiteSpace(this.MasterServerAddress)) return null;
+
+        using Socket socket = new Socket(SocketType.Dgram, ProtocolType.Udp);
+        using CancellationTokenSource cts = new CancellationTokenSource(DelayTimeout);
+        byte[] reply = new byte[64];
+
+        try
+        {
+            await socket.ConnectAsync(this.MasterServerAddress, AvailabilityPort, cts.Token);
+            long start = Stopwatch.GetTimestamp();
+            await socket.SendAsync(AvailabilityRequest, SocketFlags.None, cts.Token);
+            int received = await socket.ReceiveAsync(reply, SocketFlags.None, cts.Token);
+            TimeSpan elapsed = Stopwatch.GetElapsedTime(start);
+
+            return reply.AsSpan(0, received).StartsWith(AvailabilityReplyHeader) ? elapsed : null;
+        }
+        catch (Exception e) when (e is SocketException or OperationCanceledException)
+        {
+            return null;
+        }
     }
     
     public async Task<ClientAvailability> DetermineAvailability()
