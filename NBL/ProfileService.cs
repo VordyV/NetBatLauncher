@@ -568,9 +568,8 @@ sv.allowTitanMovement 1
 
         if (IsShared)
         {
-            throw new InvalidOperationException(
-                $"Переключение профилей невозможно: папка '{LivePath}' " +
-                "является ссылкой на другую папку. Возможно, её использует другой лаунчер.");
+            Logger.Warning("Profile switch skipped: Profiles folder is shared with another launcher.");
+            return;
         }
 
         SaveSnapshot(GetClientPath(currentClientId));

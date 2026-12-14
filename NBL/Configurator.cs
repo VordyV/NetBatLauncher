@@ -11,6 +11,7 @@ public class Configurator
         TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver()
     };
     private readonly object _sync = new();
+    private readonly object _timerSync = new();
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private int _version;
     public string Path { get; }
@@ -42,8 +43,11 @@ public class Configurator
     {
         Interlocked.Increment(ref this._version);
         this.LockWrite = true;
-        if (this.Timer.Enabled) this.Timer.Stop();
-        this.Timer.Start();
+        lock (this._timerSync)
+        {
+            this.Timer.Stop();
+            this.Timer.Start();
+        }
     }
     private JsonObject Parse(string raw)
     {
@@ -86,7 +90,7 @@ public class Configurator
     }
     public async Task Write()
     {
-        this.Timer.Stop();
+        lock (this._timerSync) this.Timer.Stop();
         await this._writeGate.WaitAsync();
         try
         {
