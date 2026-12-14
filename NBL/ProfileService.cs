@@ -558,6 +558,7 @@ sv.allowTitanMovement 1
 
     public static string GetActiveProfilesPath() => new ProfileService().PrepareLive();
 
+
     private void Switch(string currentClientId, string targetClientId)
     {
         ValidateClientId(currentClientId);
@@ -567,8 +568,9 @@ sv.allowTitanMovement 1
 
         if (IsShared)
         {
-            Logger.Warning("Profile switch skipped: Profiles folder is shared with another launcher.");
-            return;
+            throw new InvalidOperationException(
+                $"Переключение профилей невозможно: папка '{LivePath}' " +
+                "является ссылкой на другую папку. Возможно, её использует другой лаунчер.");
         }
 
         SaveSnapshot(GetClientPath(currentClientId));
@@ -581,10 +583,11 @@ sv.allowTitanMovement 1
         if (!Directory.Exists(targetPath))
         {
             string originalPath = GetClientPath(OriginalClientId);
-            string sourcePath = Directory.Exists(originalPath) ? originalPath : GetClientPath(currentClientId);
+            string sourcePath = Directory.Exists(originalPath)
+                ? originalPath
+                : GetClientPath(currentClientId);
 
             CopyDirectory(sourcePath, targetPath);
-
             ResetAccountData(targetPath);
             EnsureGeneratedFiles(targetPath);
 
@@ -597,8 +600,7 @@ sv.allowTitanMovement 1
         Logger.Info($"Profiles switched: '{currentClientId}' -> '{targetClientId}'");
     }
 
-    // Готовит папку профилей, которую читает игра (Documents\Battlefield 2142\Profiles, с учётом OneDrive).
-    // Ссылки (junction) больше не создаём: своя старая ссылка заменяется обычной папкой, чужая не трогается.
+
     public string PrepareLive()
     {
         Directory.CreateDirectory(StoragePath);
