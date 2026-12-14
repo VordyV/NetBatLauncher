@@ -144,68 +144,154 @@ public class Launcher
     {
         Game game = GetGame(gameId);
         string path = game.GetPath();
+        string root = Path.GetFullPath(path) + Path.DirectorySeparatorChar;
+
+        string transactionDir = Path.Combine(
+            path, ".backups", "switch", Guid.NewGuid().ToString("N"));
+
+        var backups = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        byte[]? oldSnapshot = null;
+        string snapshotPath = Path.Combine(path, StateSnapshotFilename);
+        bool snapshotExisted = File.Exists(snapshotPath);
 
         try
         {
             await game.GetClients();
-            
+
             if (!game.Clients.TryGetValue(clientId, out ClientData? target))
                 throw new Exception($"Клиент '{clientId}' не найден");
 
             string referenceId = game.GetReferenceClient();
+
             if (!game.Clients.TryGetValue(referenceId, out ClientData? reference))
                 throw new Exception($"Reference-клиент '{referenceId}' не найден");
 
             StateSnapshot? current = await GetStateSnapshot(gameId);
+
             if (current == null)
                 throw new Exception("Состояние игры не найдено");
+
+            if (snapshotExisted)
+                oldSnapshot = await File.ReadAllBytesAsync(snapshotPath);
 
             string clientsDir = Path.Combine(path, ClientsDir);
             string targetDir = Path.Combine(clientsDir, target.ID);
             string referenceDir = Path.Combine(clientsDir, reference.ID);
-            string backupDir = Path.Combine(path, ".backups", "switch");
+
+            Directory.CreateDirectory(transactionDir);
+
+            string GetSafePath(string file)
+            {
+                string destination = Path.GetFullPath(
+                    Path.Combine(path, file.Replace('/', Path.DirectorySeparatorChar)));
+
+                if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"Недопустимый путь: {file}");
+
+                return destination;
+            }
 
             var next = new StateSnapshot { Files = new(current.Files) };
+
             var targetFiles = target.Files.ToHashSet(StringComparer.OrdinalIgnoreCase);
             var referenceFiles = reference.Files.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            foreach (string file in target.Files.Union(reference.Files, StringComparer.OrdinalIgnoreCase))
+            foreach (string file in target.Files.Union(
+                         reference.Files, StringComparer.OrdinalIgnoreCase))
             {
+                string destination = GetSafePath(file);
                 string relative = file.Replace('/', Path.DirectorySeparatorChar);
-                string destination = Path.GetFullPath(Path.Combine(path, relative));
-
-                if (!destination.StartsWith(Path.GetFullPath(path) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"Недопустимый путь: {file}");
 
                 string sourceDir = targetFiles.Contains(file) ? targetDir : referenceDir;
-                string source = Path.GetFullPath(Path.Combine(sourceDir, relative));
+                string source = Path.Combine(sourceDir, relative);
 
                 if (!File.Exists(source))
                     throw new FileNotFoundException($"Файл клиента не найден: {file}", source);
 
-                if (File.Exists(destination) && !next.Files.ContainsKey(file))
+                if (!backups.ContainsKey(destination))
                 {
-                    string backup = Path.Combine(backupDir, relative);
-                    Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
-                    File.Copy(destination, backup, true);
+                    if (File.Exists(destination))
+                    {
+                        string backup = Path.Combine(transactionDir, relative);
+                        Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+                        File.Copy(destination, backup, true);
+                        backups[destination] = backup;
+                    }
+                    else
+                    {
+                        backups[destination] = null;
+                    }
                 }
 
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 File.Copy(source, destination, true);
+
                 next.Files[file] = targetFiles.Contains(file) ? target.ID : reference.ID;
             }
 
-            foreach (string file in current.Files.Keys.Except(targetFiles, StringComparer.OrdinalIgnoreCase)
-                         .Except(referenceFiles, StringComparer.OrdinalIgnoreCase).ToArray())
+            foreach (string file in current.Files.Keys
+                         .Except(targetFiles, StringComparer.OrdinalIgnoreCase)
+                         .Except(referenceFiles, StringComparer.OrdinalIgnoreCase))
+            {
                 next.Files.Remove(file);
+            }
 
             await SetStateSnapshot(gameId, next);
+
             Logger.Info($"Client switched: game='{gameId}', client='{target.ID}'");
         }
         catch (Exception ex)
         {
-            Logger.Error($"Failed to change client: game='{gameId}', client='{clientId}'", ex);
+            Logger.Error($"Failed to change client: game='{gameId}', client='{clientId}'. Rolling back.", ex);
+
+            foreach (var backup in backups.Reverse())
+            {
+                try
+                {
+                    if (backup.Value == null)
+                    {
+                        if (File.Exists(backup.Key))
+                            File.Delete(backup.Key);
+                    }
+                    else if (File.Exists(backup.Value))
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(backup.Key)!);
+                        File.Copy(backup.Value, backup.Key, true);
+                    }
+                }
+                catch (Exception rollbackEx)
+                {
+                    Logger.Error($"Failed to restore file: '{backup.Key}'", rollbackEx);
+                }
+            }
+
+            try
+            {
+                if (snapshotExisted && oldSnapshot != null)
+                    await File.WriteAllBytesAsync(snapshotPath, oldSnapshot);
+                else if (File.Exists(snapshotPath))
+                    File.Delete(snapshotPath);
+            }
+            catch (Exception rollbackEx)
+            {
+                Logger.Error("Failed to restore state snapshot.", rollbackEx);
+            }
+
             throw;
         }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(transactionDir))
+                    Directory.Delete(transactionDir, true);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warning($"Could not remove temporary backup: {ex.Message}");
+            }
+        }
     }
+
+
 }

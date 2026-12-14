@@ -417,7 +417,6 @@ public partial class MainView : View
             var available = new Dictionary<string, ApiClient>(
                 StringComparer.OrdinalIgnoreCase);
 
-            // Получаем список клиентов, предлагаемых сервером.
             try
             {
                 var serverClients = await Launcher.GetAvailableClientsAsync(Game.Id);
@@ -436,7 +435,6 @@ public partial class MainView : View
                 Logger.Warning($"Failed to load available clients from API: {ex.Message}");
             }
 
-            // Добавляем локальные клиенты, даже если сервер больше их не предлагает.
             foreach (var client in clients)
             {
                 if (string.IsNullOrWhiteSpace(client.ID))
@@ -647,7 +645,7 @@ public partial class MainView : View
 
                         if (!activeClient.Equals(clientId, StringComparison.OrdinalIgnoreCase))
                             throw new InvalidOperationException(
-                                $"Не удалось переключить платформу. Выбрана: {clientId}, активна: {activeClient}");
+                                $"Failed to switch platform. Selected: {clientId}, active: {activeClient}");
 
                         Logger.Info($"Launching game with client: {activeClient}");
 
@@ -768,7 +766,6 @@ public partial class MainView : View
             return;
         }
 
-        // Не переключаем профили во время работы игры.
         if (Game.Status != GameStatus.NotRunning)
         {
             isUpdatingClients = true;
@@ -814,7 +811,6 @@ public partial class MainView : View
                 Locale.Get("ClientChangeFailed"),
                 ex.Message);
 
-            // Возвращаем предыдущую платформу в ComboBox.
             foreach (ComboBoxItem item in ComboBoxClients.Items)
             {
                 if (item.Name?.EndsWith(
