@@ -256,7 +256,14 @@ class EncTypeX:
 
 class GameServerScanner:
 
-	validate = b"\x28\x74\x53\x42\x4b\x40\x35\x5a"
+	SERVER_LIST_REQUEST = 0
+	PROTOCOL_VERSION = 1
+	ENCRYPTION_VERSION = 3
+	GAME_VERSION = 0
+	NO_OPTIONS = 0
+
+	game_name = b"stella"
+	challenge = b"(tSBK@5Z"
 
 	server_filter = (
 		"numplayers>0 AND numplayers<maxplayers"
@@ -273,13 +280,21 @@ class GameServerScanner:
 
 	@classmethod
 	def _build_request(cls) -> bytes:
+		header = struct.pack(
+			">BBBI",
+			cls.SERVER_LIST_REQUEST,
+			cls.PROTOCOL_VERSION,
+			cls.ENCRYPTION_VERSION,
+			cls.GAME_VERSION,
+		)
 		body = (
-			b"\x00\x01\x03\x00\x00\x00\x00"
-			+ b"stella\x00stella\x00"
-			+ cls.validate
+			header
+			+ cls.game_name + b"\x00"
+			+ cls.game_name + b"\x00"
+			+ cls.challenge
 			+ cls.server_filter.encode("ascii") + b"\x00"
 			+ cls.server_fields.encode("ascii") + b"\x00"
-			+ b"\x00\x00\x00\x00"
+			+ struct.pack(">I", cls.NO_OPTIONS)
 		)
 		return struct.pack(">H", len(body) + 2) + body
 
@@ -426,7 +441,7 @@ class GameServerScanner:
 			except asyncio.TimeoutError:
 				pass
 
-			decresult = await asyncio.to_thread(EncTypeX().decrypt, key.encode(), cls.validate, bytearray(response))
+			decresult = await asyncio.to_thread(EncTypeX().decrypt, key.encode(), cls.challenge, bytearray(response))
 
 			return await asyncio.to_thread(cls._parse_gs_response, bytearray(decresult))
 		finally:
