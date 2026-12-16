@@ -1,0 +1,64 @@
+name: Build test site (linux)
+
+on:
+  push:
+    paths:
+      - "Server/site/**"
+      - ".github/workflows/build-jaspr-linux.yml"
+  pull_request:
+    paths:
+      - "Server/site/**"
+      - ".github/workflows/build-jaspr-linux.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Ubuntu x64 executable
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: Server/site
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Dart
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Install Jaspr CLI
+        run: |
+          dart pub global activate jaspr_cli
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
+
+      - name: Get dependencies
+        run: dart pub get
+
+      - name: Build Linux executable
+        run: |
+          jaspr build \
+            --target exe \
+            --target-os=linux \
+            --target-arch=x64 \
+            --verbose
+
+      - name: Verify build
+        run: |
+          test -f build/jaspr/app
+          test -d build/jaspr/web
+          file build/jaspr/app
+          ls -lah build/jaspr
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetBatLauncher-site-linux-x64
+          path: Server/site/build/jaspr/
+          if-no-files-found: error
+          retention-days: 14
