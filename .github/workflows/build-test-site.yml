@@ -1,14 +1,6 @@
 name: Build test site (linux)
 
 on:
-  push:
-    paths:
-      - "Server/site/**"
-      - ".github/workflows/build-jaspr-linux.yml"
-  pull_request:
-    paths:
-      - "Server/site/**"
-      - ".github/workflows/build-jaspr-linux.yml"
   workflow_dispatch:
 
 permissions:
