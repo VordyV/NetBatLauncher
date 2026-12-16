@@ -24,6 +24,18 @@ jobs:
         with:
           sdk: stable
 
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Prepare Flutter Web SDK
+        run: |
+          flutter --version
+          flutter doctor -v
+          flutter precache --web
+
       - name: Install Jaspr CLI
         run: |
           dart pub global activate jaspr_cli 0.24.0-beta.2
