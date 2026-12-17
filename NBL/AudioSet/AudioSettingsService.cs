@@ -2,6 +2,8 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace NBL.Services;
 
@@ -14,11 +16,16 @@ public class AudioSettingsService
         this.Path = path;
     }
 
-    public GameAudioSettings Load()
+    public GameAudioSettings Load() => Parse(File.ReadAllLines(this.Path));
+
+    public void Save(GameAudioSettings settings) =>
+        File.WriteAllLines(this.Path, Apply(File.ReadAllLines(this.Path), settings));
+
+    public static GameAudioSettings Parse(IEnumerable<string> lines)
     {
         GameAudioSettings settings = new();
 
-        foreach (string line in File.ReadAllLines(this.Path))
+        foreach (string line in lines)
         {
             string trimmed = line.Trim();
 
@@ -53,43 +60,41 @@ public class AudioSettingsService
         return settings;
     }
 
-    public void Save(GameAudioSettings settings)
+    public static string[] Apply(IEnumerable<string> lines, GameAudioSettings settings)
     {
-        string[] lines = File.ReadAllLines(this.Path);
+        List<string> result = lines.ToList();
 
-        for (int i = 0; i < lines.Length; i++)
+        SetLine(result, "AudioSettings.setVoipEnabled", settings.VoipEnabled ? "1" : "0");
+        SetLine(result, "AudioSettings.setVoipPlaybackVolume", FormatFloat(settings.VoipPlaybackVolume));
+        SetLine(result, "AudioSettings.setVoipCaptureVolume", FormatFloat(settings.VoipCaptureVolume));
+        SetLine(result, "AudioSettings.setVoipCaptureThreshold", FormatFloat(settings.VoipCaptureThreshold));
+        SetLine(result, "AudioSettings.setVoipBoostEnabled", settings.VoipBoostEnabled ? "1" : "0");
+        SetLine(result, "AudioSettings.setVoipUsePushToTalk", settings.VoipUsePushToTalk ? "1" : "0");
+        SetLine(result, "AudioSettings.setProvider", $"\"{settings.Provider}\"");
+        SetLine(result, "AudioSettings.setSoundQuality", $"\"{settings.SoundQuality}\"");
+        SetLine(result, "AudioSettings.setEffectsVolume", FormatFloat(settings.EffectsVolume));
+        SetLine(result, "AudioSettings.setMusicVolume", FormatFloat(settings.MusicVolume));
+        SetLine(result, "AudioSettings.setHelpVoiceVolume", FormatFloat(settings.VoiceVolume));
+        SetLine(result, "AudioSettings.setEnglishOnlyVoices", settings.EnglishOnlyVoices ? "1" : "0");
+        SetLine(result, "AudioSettings.setEnableEAX", settings.EnableEAX ? "1" : "0");
+
+        return result.ToArray();
+    }
+
+    private static void SetLine(List<string> lines, string settingName, string value)
+    {
+        string prefix = $"{settingName} ";
+
+        for (int i = 0; i < lines.Count; i++)
         {
-            string trimmed = lines[i].TrimStart();
-
-            if (trimmed.StartsWith("AudioSettings.setVoipEnabled"))
-                lines[i] = $"AudioSettings.setVoipEnabled {(settings.VoipEnabled ? 1 : 0)}";
-            else if (trimmed.StartsWith("AudioSettings.setVoipPlaybackVolume"))
-                lines[i] = $"AudioSettings.setVoipPlaybackVolume {FormatFloat(settings.VoipPlaybackVolume)}";
-            else if (trimmed.StartsWith("AudioSettings.setVoipCaptureVolume"))
-                lines[i] = $"AudioSettings.setVoipCaptureVolume {FormatFloat(settings.VoipCaptureVolume)}";
-            else if (trimmed.StartsWith("AudioSettings.setVoipCaptureThreshold"))
-                lines[i] = $"AudioSettings.setVoipCaptureThreshold {FormatFloat(settings.VoipCaptureThreshold)}";
-            else if (trimmed.StartsWith("AudioSettings.setVoipBoostEnabled"))
-                lines[i] = $"AudioSettings.setVoipBoostEnabled {(settings.VoipBoostEnabled ? 1 : 0)}";
-            else if (trimmed.StartsWith("AudioSettings.setVoipUsePushToTalk"))
-                lines[i] = $"AudioSettings.setVoipUsePushToTalk {(settings.VoipUsePushToTalk ? 1 : 0)}";
-            else if (trimmed.StartsWith("AudioSettings.setProvider"))
-                lines[i] = $"AudioSettings.setProvider \"{settings.Provider}\"";
-            else if (trimmed.StartsWith("AudioSettings.setSoundQuality"))
-                lines[i] = $"AudioSettings.setSoundQuality \"{settings.SoundQuality}\"";
-            else if (trimmed.StartsWith("AudioSettings.setEffectsVolume"))
-                lines[i] = $"AudioSettings.setEffectsVolume {FormatFloat(settings.EffectsVolume)}";
-            else if (trimmed.StartsWith("AudioSettings.setMusicVolume"))
-                lines[i] = $"AudioSettings.setMusicVolume {FormatFloat(settings.MusicVolume)}";
-            else if (trimmed.StartsWith("AudioSettings.setHelpVoiceVolume"))
-                lines[i] = $"AudioSettings.setHelpVoiceVolume {FormatFloat(settings.VoiceVolume)}";
-            else if (trimmed.StartsWith("AudioSettings.setEnglishOnlyVoices"))
-                lines[i] = $"AudioSettings.setEnglishOnlyVoices {(settings.EnglishOnlyVoices ? 1 : 0)}";
-            else if (trimmed.StartsWith("AudioSettings.setEnableEAX"))
-                lines[i] = $"AudioSettings.setEnableEAX {(settings.EnableEAX ? 1 : 0)}";
+            if (lines[i].TrimStart().StartsWith(prefix, StringComparison.Ordinal))
+            {
+                lines[i] = prefix + value;
+                return;
+            }
         }
 
-        File.WriteAllLines(this.Path, lines);
+        lines.Add(prefix + value);
     }
 
     private static bool GetBool(string line)

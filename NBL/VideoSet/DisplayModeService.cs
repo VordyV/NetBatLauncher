@@ -8,6 +8,8 @@ namespace NBL.Services;
 public class DisplayModeService
 {
     private const int ENUM_CURRENT_SETTINGS = -1;
+    private const int DISPLAY_DEVICE_ATTACHED_TO_DESKTOP = 0x1;
+    private const int DISPLAY_DEVICE_PRIMARY_DEVICE = 0x4;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern bool EnumDisplaySettings(
@@ -149,15 +151,26 @@ public class DisplayModeService
 
     private static string? GetPrimaryDisplayDeviceName()
     {
-        DisplayDevice device = new()
+        string? first = null;
+
+        for (uint index = 0; ; index++)
         {
-            cb = Marshal.SizeOf<DisplayDevice>()
-        };
+            DisplayDevice device = new()
+            {
+                cb = Marshal.SizeOf<DisplayDevice>()
+            };
 
-        if (!EnumDisplayDevices(null, 0, ref device, 0))
-            return null;
+            if (!EnumDisplayDevices(null, index, ref device, 0))
+                return first;
 
-        return device.DeviceName;
+            if ((device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) == 0)
+                continue;
+
+            if ((device.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0)
+                return device.DeviceName;
+
+            first ??= device.DeviceName;
+        }
     }
 }
 

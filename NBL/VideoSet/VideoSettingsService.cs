@@ -5,6 +5,9 @@ using NBL.Models;
 namespace NBL.Services;
 public class VideoSettingsService
 {
+    // 0-2 are the game's Low/Medium/High presets, 3 means custom values.
+    private const int CustomOptionScheme = 3;
+
     private readonly string _videoConfigPath;
     public VideoSettingsService(string videoConfigPath)
     {
@@ -12,10 +15,22 @@ public class VideoSettingsService
     }
     public GameVideoSettings Load()
     {
-        var settings = new GameVideoSettings();
         if (!File.Exists(_videoConfigPath))
-            return settings;
-        foreach (string line in File.ReadAllLines(_videoConfigPath))
+            return new GameVideoSettings();
+        return Parse(File.ReadAllLines(_videoConfigPath));
+    }
+    public void Save(GameVideoSettings settings)
+    {
+        if (!File.Exists(_videoConfigPath))
+            return;
+        File.WriteAllLines(
+            _videoConfigPath,
+            Apply(File.ReadAllLines(_videoConfigPath), settings));
+    }
+    public static GameVideoSettings Parse(IEnumerable<string> lines)
+    {
+        var settings = new GameVideoSettings();
+        foreach (string line in lines)
         {
             string[] parts = line.Split(' ', 2);
             if (parts.Length != 2)
@@ -77,59 +92,48 @@ public class VideoSettingsService
         }
         return settings;
     }
-    public void Save(GameVideoSettings settings)
+    public static string[] Apply(IEnumerable<string> lines, GameVideoSettings settings)
     {
-        if (!File.Exists(_videoConfigPath))
-            return;
-        string[] lines =
-            File.ReadAllLines(_videoConfigPath);
-        if (!lines.Any(line =>
-        line.StartsWith(
-            "VideoSettings.setResolution ",
-            StringComparison.OrdinalIgnoreCase)))
-        {
-            lines = lines.Append(
-                "VideoSettings.setResolution 1920x1080@60Hz").ToArray();
-        }
+        List<string> result = lines.ToList();
         SetLine(
-            lines,
+            result,
             "VideoSettings.setResolution",
             $"{settings.ResolutionWidth}x" +
             $"{settings.ResolutionHeight}@" +
             $"{settings.RefreshRate}Hz");
         SetLine(
-            lines,
+            result,
             "VideoSettings.setTerrainQuality",
             settings.TerrainQuality.ToString());
         SetLine(
-            lines,
+            result,
             "VideoSettings.setGeometryQuality",
             settings.GeometryQuality.ToString());
         SetLine(
-            lines,
+            result,
             "VideoSettings.setLightingQuality",
             settings.LightingQuality.ToString());
         SetLine(
-            lines,
+            result,
             "VideoSettings.setDynamicLightingQuality",
             settings.DynamicLightingQuality.ToString());
         SetLine(
-            lines,
+            result,
             "VideoSettings.setDynamicShadowsQuality",
             settings.DynamicShadowsQuality.ToString());
         SetLine(
-            lines,
+            result,
             "VideoSettings.setEffectsQuality",
             settings.EffectsQuality.ToString());
         SetLine(
-            lines,
+            result,
             "VideoSettings.setTextureQuality",
             settings.TextureQuality.ToString());
         SetLine(
-            lines,
+            result,
             "VideoSettings.setTextureFilteringQuality",
             settings.TextureFilteringQuality.ToString());
-        SetLine(lines,
+        SetLine(result,
     "VideoSettings.setAntialiasing",
     settings.AntialiasingSamples switch
     {
@@ -139,26 +143,28 @@ public class VideoSettingsService
         _ => "Off"
     });
         SetLine(
-            lines,
+            result,
             "VideoSettings.setViewDistanceScale",
             settings.ViewDistanceScale.ToString(
                 CultureInfo.InvariantCulture));
         SetLine(
-            lines,
+            result,
             "VideoSettings.setUseBloom",
             settings.UseBloom ? "1" : "0");
-        File.WriteAllLines(
-            _videoConfigPath,
-            lines);
+        SetLine(
+            result,
+            "VideoSettings.setVideoOptionScheme",
+            CustomOptionScheme.ToString());
+        return result.ToArray();
     }
     private static void SetLine(
-        string[] lines,
+        List<string> lines,
         string settingName,
         string value)
     {
         string prefix =
             $"{settingName} ";
-        for (int i = 0; i < lines.Length; i++)
+        for (int i = 0; i < lines.Count; i++)
         {
             if (lines[i].StartsWith(
                     prefix,
@@ -169,6 +175,7 @@ public class VideoSettingsService
                 return;
             }
         }
+        lines.Add($"{prefix}{value}");
     }
     private static void ParseResolution(
         string value,

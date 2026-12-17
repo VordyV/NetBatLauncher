@@ -1,4 +1,6 @@
 ﻿
+using System.Text.Json.Serialization;
+
 namespace NBL.Models;
 
 public class GameVideoSettings
@@ -7,6 +9,7 @@ public class GameVideoSettings
     public int ResolutionHeight { get; set; } = 1080;
     public int RefreshRate { get; set; } = 60;
 
+    [JsonIgnore]
     public bool HasSavedResolution { get; set; }
 
     public int TerrainQuality { get; set; } = 3;

@@ -362,6 +362,20 @@ public class Game
 
     public string[] BuildSavedLaunchParams() => BuildLaunchParams(GetLaunchParameters());
 
+    public void SyncProfileSettings()
+    {
+        try
+        {
+            var profiles = new ProfileService();
+            string root = profiles.PrepareLive();
+            new ProfileSettingsSync(Registry, Id).Sync(root, profiles.IsShared, GetCurrentClient());
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Profile settings sync failed: {ex.Message}");
+        }
+    }
+
     public bool IsGameRunning()
     {
         if (_gameProcess == null)
@@ -409,6 +423,8 @@ public class Game
             throw new FileNotFoundException("BF2142.exe не найден", exePath);
         }
 
+        SyncProfileSettings();
+
         string[] args = BuildSavedLaunchParams();
 
         Logger.Info($"Launch parameters: {(args.Length > 0 ? string.Join(" ", args) : "none")}");
@@ -434,6 +450,7 @@ public class Game
 
             Logger.Info($"Game process exited: {Id}");
             process?.Dispose();
+            SyncProfileSettings();
 
             await SetStatus(GameStatus.NotRunning);
         };
