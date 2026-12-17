@@ -387,9 +387,6 @@
   <data name="FullScreen" xml:space="preserve">
     <value>Полноэкранный режим</value>
   </data>
-  <data name="WideScreen" xml:space="preserve">
-    <value>Широкоформатный режим</value>
-  </data>
   <data name="Multi" xml:space="preserve">
     <value>Множественные окна</value>
   </data>
@@ -401,9 +398,6 @@
   </data>
   <data name="ControlSettingsDescription" xml:space="preserve">
     <value>Скоро..</value>
-  </data>
-  <data name="DescWidescreen" xml:space="preserve">
-    <value>Игровое окно сможет поддерживать не только формат 4:3, но и 16:9</value>
   </data>
   <data name="DescFullscreen" xml:space="preserve">
     <value>Игра запускается в полноэкранном режиме (если игра не запускается в widescreen моде)</value>

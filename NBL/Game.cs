@@ -52,9 +52,6 @@ public class Game
 
         await Launcher.Registry.WaitReadiness();
 
-        if (HasGameInRegistry())
-            InitializeLaunchParameters();
-
         IsInstall = HasGameInRegistry("path") && CheckPathInstall();
 
         Logger.Info($"Game installation check: {Id}, installed={IsInstall}");
@@ -246,11 +243,8 @@ public class Game
         await Launcher.GetStateSnapshot(Id);
     public string[] BuildLaunchParams(Dictionary<string, object> parameters)
     {
-        List<string> args = new();
-
-        bool widescreen =
-            parameters.TryGetValue("widescreen", out object? wideValue)
-            && wideValue is true;
+        // Without it the game only accepts 4:3 resolutions and crashes on start when a wider one is saved.
+        List<string> args = ["+widescreen", "1"];
 
         foreach (var param in parameters)
         {
@@ -272,25 +266,20 @@ public class Game
             args.AddRange(builtArgs);
         }
 
-        bool fullscreen = parameters.TryGetValue("fullscreen", out object? fullValue) && fullValue is true;
-
-        if (widescreen || fullscreen)
+        try
         {
-            try
-            {
-                GameVideoSettings video =
-                    new VideoSettingsService(VideoSettingsPath.GetPath()).Load();
+            GameVideoSettings video =
+                new VideoSettingsService(VideoSettingsPath.GetPath()).Load();
 
-                args.Add("+szx");
-                args.Add(video.ResolutionWidth.ToString());
+            args.Add("+szx");
+            args.Add(video.ResolutionWidth.ToString());
 
-                args.Add("+szy");
-                args.Add(video.ResolutionHeight.ToString());
-            }
-            catch (Exception ex)
-            {
-                Logger.Warning($"Failed to load game resolution: {ex.Message}");
-            }
+            args.Add("+szy");
+            args.Add(video.ResolutionHeight.ToString());
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Failed to load game resolution: {ex.Message}");
         }
 
         Logger.Debug(
@@ -311,15 +300,6 @@ public class Game
             Registry.Set(Id, $"launch.{parameter.Key}", parameter.Value);
     }
 
-    public void InitializeLaunchParameters()
-    {
-        if (!HasGameInRegistry("launch.widescreen"))
-        {
-            Registry.Set(Id, "launch.widescreen", true);
-            Logger.Info($"Default launch parameter initialized: {Id}.launch.widescreen=true");
-        }
-    }
-
     public Dictionary<string, object> GetLaunchParameters()
     {
         Dictionary<string, object> parameters = new();
@@ -331,8 +311,7 @@ public class Game
 
             if (param is LaunchParamBool)
             {
-                bool defaultValue = param.Id == "widescreen";
-                parameters[param.Id] = exists ? Registry.Get(Id, key, defaultValue) : defaultValue;
+                parameters[param.Id] = exists && Registry.Get(Id, key, false);
             }
             else if (param is LaunchParamStr or LaunchParamCustom)
             {

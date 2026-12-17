@@ -71,15 +71,6 @@ public partial class App : Application
     },
     new LaunchParamBool
     {
-        Id = "widescreen",
-        Name = Locale.Get("WideScreen"),
-        NameKey = "WideScreen",
-        Description = Locale.Get("DescWidescreen"),
-        DescriptionKey = "DescWidescreen",
-        ShortDescription = ""
-    },
-    new LaunchParamBool
-    {
         Id = "multi",
         Name = Locale.Get("Multi"),
         NameKey = "Multi",

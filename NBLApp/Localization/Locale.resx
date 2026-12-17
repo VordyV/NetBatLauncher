@@ -387,9 +387,6 @@
   <data name="FullScreen" xml:space="preserve">
     <value>Full screen</value>
   </data>
-  <data name="WideScreen" xml:space="preserve">
-    <value>Wide screen</value>
-  </data>
   <data name="Multi" xml:space="preserve">
     <value>Multiple windows</value>
   </data>
@@ -401,9 +398,6 @@
   </data>
   <data name="ControlSettingsDescription" xml:space="preserve">
     <value>Soon..</value>
-  </data>
-  <data name="DescWidescreen" xml:space="preserve">
-    <value>Game window will be able to accept, in addition to 4:3, also 16:9</value>
   </data>
   <data name="DescFullscreen" xml:space="preserve">
     <value>Game launches in full screen (if the game does not start in widescreen mode)</value>
