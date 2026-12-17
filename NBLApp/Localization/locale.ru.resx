@@ -384,8 +384,8 @@
   <data name="InstallClient" xml:space="preserve">
     <value>УСТАНОВИТЬ КЛИЕНТ</value>
   </data>
-  <data name="FullScreen" xml:space="preserve">
-    <value>Полноэкранный режим</value>
+  <data name="Windowed" xml:space="preserve">
+    <value>Оконный режим</value>
   </data>
   <data name="Multi" xml:space="preserve">
     <value>Множественные окна</value>
@@ -399,8 +399,8 @@
   <data name="ControlSettingsDescription" xml:space="preserve">
     <value>Скоро..</value>
   </data>
-  <data name="DescFullscreen" xml:space="preserve">
-    <value>Игра запускается в полноэкранном режиме (если игра не запускается в widescreen моде)</value>
+  <data name="DescWindowed" xml:space="preserve">
+    <value>Игра запускается в окне, а не на весь экран</value>
   </data>
   <data name="DescMulti" xml:space="preserve">
     <value>Позволяет запускать несколько игровых окон одновременно</value>

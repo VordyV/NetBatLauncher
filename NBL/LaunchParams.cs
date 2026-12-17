@@ -31,14 +31,10 @@ public class LaunchParamStr : LaunchParam<string>
 
 public class LaunchParamBool : LaunchParam<bool>
 {
-    public override IEnumerable<string> BuildArgs(bool param)
-    {
-        if (param)
-        {
-            yield return $"+{Id}";
-            yield return "1";
-        }
-    }
+    public string[]? Args { get; init; }
+
+    public override IEnumerable<string> BuildArgs(bool param) =>
+        param ? Args ?? [$"+{Id}", "1"] : [];
 }
 
 

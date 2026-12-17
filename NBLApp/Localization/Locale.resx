@@ -384,8 +384,8 @@
   <data name="InstallClient" xml:space="preserve">
     <value>INSTALL CLIENT</value>
   </data>
-  <data name="FullScreen" xml:space="preserve">
-    <value>Full screen</value>
+  <data name="Windowed" xml:space="preserve">
+    <value>Windowed mode</value>
   </data>
   <data name="Multi" xml:space="preserve">
     <value>Multiple windows</value>
@@ -399,8 +399,8 @@
   <data name="ControlSettingsDescription" xml:space="preserve">
     <value>Soon..</value>
   </data>
-  <data name="DescFullscreen" xml:space="preserve">
-    <value>Game launches in full screen (if the game does not start in widescreen mode)</value>
+  <data name="DescWindowed" xml:space="preserve">
+    <value>The game runs in a window instead of full screen</value>
   </data>
   <data name="DescMulti" xml:space="preserve">
     <value>Allows launching multiple game windows simultaneously</value>

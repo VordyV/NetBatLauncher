@@ -56,18 +56,19 @@ public partial class App : Application
             Console.WriteLine(Localization.Locale.Get("LauncherTitle"));
             Console.WriteLine(Localization.Locale.Get("Settings"));
             Console.WriteLine(Localization.Locale.Get("Parameters"));
-            Console.WriteLine(Localization.Locale.Get("FullScreen"));
 
             ILaunchParam[] launchParams =
             [
     new LaunchParamBool
     {
-        Id = "fullscreen",
-        Name = Locale.Get("FullScreen"),
-        NameKey = "FullScreen",
-        Description = Locale.Get("DescFullscreen"),
-        DescriptionKey = "DescFullscreen",
-        ShortDescription = ""
+        Id = "windowed",
+        Name = Locale.Get("Windowed"),
+        NameKey = "Windowed",
+        Description = Locale.Get("DescWindowed"),
+        DescriptionKey = "DescWindowed",
+        ShortDescription = "",
+        // The game starts in full screen unless told otherwise.
+        Args = ["+fullscreen", "0"]
     },
     new LaunchParamBool
     {
