@@ -368,7 +368,7 @@ public class Game
         {
             var profiles = new ProfileService();
             string root = profiles.PrepareLive();
-            new ProfileSettingsSync(Registry, Id).Sync(root, profiles.IsShared, GetCurrentClient());
+            new ProfileSettingsSync(Registry, Id).Sync(root, profiles.IsShared);
         }
         catch (Exception ex)
         {

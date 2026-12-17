@@ -7,7 +7,6 @@ public sealed class ProfileSettingsSync
 {
     public const string VideoOption = "settings.video";
     public const string AudioOption = "settings.audio";
-    private const string KnownProfilesOption = "profiles.known.";
     private const string DefaultProfile = "Default";
 
     private static readonly object Gate = new();
@@ -50,7 +49,7 @@ public sealed class ProfileSettingsSync
 
     public void SaveAudio(GameAudioSettings audio) => Registry.Set(GameId, AudioOption, audio);
 
-    public void Sync(string profilesRoot, bool isShared, string clientId)
+    public void Sync(string profilesRoot, bool isShared)
     {
         if (isShared || !Registry.HasSection(GameId))
             return;
@@ -63,22 +62,13 @@ public sealed class ProfileSettingsSync
             // Default is only used before the login, so it always follows the launcher.
             Apply(Path.Combine(profilesRoot, DefaultProfile), video, audio);
 
-            string option = KnownProfilesOption + clientId;
-            string[] accounts = GetAccountProfiles(profilesRoot);
-            string[]? known = Registry.Get<string[]?>(GameId, option, null);
-
-            // On the first run for a platform, existing profiles may hold the player's own choices.
-            if (known != null)
+            foreach (string name in GetAccountProfiles(profilesRoot))
             {
-                foreach (string name in accounts.Except(known, StringComparer.OrdinalIgnoreCase))
-                {
-                    Apply(Path.Combine(profilesRoot, name), video, audio);
-                    Logger.Info($"Launcher settings applied to new profile '{name}' ({clientId})");
-                }
-            }
+                string profileDir = Path.Combine(profilesRoot, name);
 
-            if (known == null || !accounts.SequenceEqual(known, StringComparer.OrdinalIgnoreCase))
-                Registry.Set(GameId, option, accounts);
+                if (IsNewProfile(profileDir) && Apply(profileDir, video, audio))
+                    Logger.Info($"Launcher settings applied to new profile '{name}'");
+            }
         }
     }
 
@@ -135,25 +125,36 @@ public sealed class ProfileSettingsSync
                 .ToArray()
             : Array.Empty<string>();
 
-    private static void Apply(string profileDir, GameVideoSettings? video, GameAudioSettings? audio)
+    // The login that creates a profile isn't counted, so 0 means it hasn't been played since.
+    private static bool IsNewProfile(string profileDir) =>
+        GetValue(ReadLines(Path.Combine(profileDir, "Profile.con")), "LocalProfile.setNumTimesLoggedIn") == "0";
+
+    private static bool Apply(string profileDir, GameVideoSettings? video, GameAudioSettings? audio)
     {
+        bool changed = false;
+
         if (video != null)
-            Rewrite(Path.Combine(profileDir, "Video.con"), lines => VideoSettingsService.Apply(lines, video));
+            changed |= Rewrite(Path.Combine(profileDir, "Video.con"), lines => VideoSettingsService.Apply(lines, video));
 
         if (audio != null)
-            Rewrite(Path.Combine(profileDir, "Audio.con"), lines => AudioSettingsService.Apply(lines, audio));
+            changed |= Rewrite(Path.Combine(profileDir, "Audio.con"), lines => AudioSettingsService.Apply(lines, audio));
+
+        return changed;
     }
 
-    private static void Rewrite(string path, Func<string[], string[]> change)
+    private static bool Rewrite(string path, Func<string[], string[]> change)
     {
         if (!File.Exists(path))
-            return;
+            return false;
 
         string[] lines = File.ReadAllLines(path);
         string[] updated = change(lines);
 
-        if (!updated.SequenceEqual(lines))
-            File.WriteAllLines(path, updated);
+        if (updated.SequenceEqual(lines))
+            return false;
+
+        File.WriteAllLines(path, updated);
+        return true;
     }
 
     private DisplayMode? TryGetDisplayMode()
@@ -171,6 +172,18 @@ public sealed class ProfileSettingsSync
 
     private static string[] SplitLines(string text) =>
         text.Split('\n').Select(line => line.TrimEnd('\r')).ToArray();
+
+    private static string? GetValue(IEnumerable<string> lines, string setting)
+    {
+        foreach (string line in lines)
+        {
+            Match match = Regex.Match(line, $@"^\s*{Regex.Escape(setting)}\s+(\S+)");
+            if (match.Success)
+                return match.Groups[1].Value;
+        }
+
+        return null;
+    }
 
     private static string? GetQuoted(IEnumerable<string> lines, string setting)
     {

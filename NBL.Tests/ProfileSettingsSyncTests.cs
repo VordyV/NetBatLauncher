@@ -71,9 +71,10 @@ AudioSettings.setEnableEAX 1
         Put("", "Global.con",
             $"GlobalSettings.setDefaultUser \"{defaultUser}\"\nGlobalSettings.setLastOnlineUser \"{lastOnlineUser}\"\n");
 
-    private void PutAccount(string folder, string account)
+    private void PutAccount(string folder, string account, int logins)
     {
-        Put(folder, "Profile.con", $"LocalProfile.setName \"{account}\"\nLocalProfile.setEAOnlineMasterAccount \"{account}\"\n");
+        Put(folder, "Profile.con",
+            $"LocalProfile.setName \"{account}\"\nLocalProfile.setEAOnlineMasterAccount \"{account}\"\nLocalProfile.setNumTimesLoggedIn {logins}\n");
         Put(folder, "Video.con", GameNewProfileVideo);
         Put(folder, "Audio.con", GameNewProfileAudio);
     }
@@ -88,7 +89,7 @@ AudioSettings.setEnableEAX 1
     public void FindPlayerProfile_RememberedAccount_ReturnsIt()
     {
         PutGlobal("0002", "someone");
-        PutAccount("0002", "someone");
+        PutAccount("0002", "someone", 3);
 
         Assert.Equal(Path.Combine(Profiles, "0002"), ProfileSettingsSync.FindPlayerProfile(Profiles));
     }
@@ -97,9 +98,9 @@ AudioSettings.setEnableEAX 1
     public void FindPlayerProfile_NotRemembered_ReturnsLastOnlineAccountsNewestProfile()
     {
         PutGlobal("", "someone");
-        PutAccount("0001", "other");
-        PutAccount("0002", "someone");
-        PutAccount("0003", "someone");
+        PutAccount("0001", "other", 3);
+        PutAccount("0002", "someone", 3);
+        PutAccount("0003", "someone", 3);
         File.SetLastWriteTimeUtc(Path.Combine(Profiles, "0002", "Profile.con"), DateTime.UtcNow);
         File.SetLastWriteTimeUtc(Path.Combine(Profiles, "0003", "Profile.con"), DateTime.UtcNow.AddHours(-1));
 
@@ -125,88 +126,70 @@ AudioSettings.setEnableEAX 1
     }
 
     [Fact]
-    public void Sync_FirstRun_KeepsExistingAccountsAndUpdatesDefault()
+    public void Sync_DefaultAlwaysFollowsLauncher()
     {
         Put("Default", "Video.con", GameNewProfileVideo);
-        PutAccount("0002", "someone");
 
-        Create().Sync(Profiles, isShared: false, "respy");
+        Create().Sync(Profiles, isShared: false);
 
         Assert.Equal(2560, Video("Default").ResolutionWidth);
+    }
+
+    [Fact]
+    public void Sync_NewProfile_GetsLauncherSettings()
+    {
+        PutAccount("0002", "someone", 0);
+
+        Create().Sync(Profiles, isShared: false);
+
+        Assert.Equal(2560, Video("0002").ResolutionWidth);
+        Assert.Equal(3, Video("0002").TerrainQuality);
+        Assert.Equal("High", Audio("0002").SoundQuality);
+        Assert.Contains("VideoSettings.setVideoOptionScheme 3", File.ReadAllLines(Path.Combine(Profiles, "0002", "Video.con")));
+    }
+
+    [Fact]
+    public void Sync_ProfilePlayedAgain_IsKept()
+    {
+        PutAccount("0002", "someone", 1);
+
+        Create().Sync(Profiles, isShared: false);
+
         Assert.Equal(800, Video("0002").ResolutionWidth);
         Assert.Equal("Low", Audio("0002").SoundQuality);
     }
 
     [Fact]
-    public void Sync_ProfileCreatedSinceLastRun_GetsLauncherSettingsOnce()
+    public void Sync_ProfilesMissingForAWhile_AreKeptWhenTheyComeBack()
     {
         var sync = Create();
-        PutAccount("0002", "someone");
-        sync.Sync(Profiles, isShared: false, "respy");
+        Directory.CreateDirectory(Profiles);
+        sync.Sync(Profiles, isShared: false);
 
-        PutAccount("0003", "someone");
-        sync.Sync(Profiles, isShared: false, "respy");
+        PutAccount("0002", "someone", 3);
+        sync.Sync(Profiles, isShared: false);
 
         Assert.Equal(800, Video("0002").ResolutionWidth);
-        Assert.Equal(2560, Video("0003").ResolutionWidth);
-        Assert.Equal(3, Video("0003").TerrainQuality);
-        Assert.Equal("High", Audio("0003").SoundQuality);
-        Assert.Contains("VideoSettings.setVideoOptionScheme 3", File.ReadAllLines(Path.Combine(Profiles, "0003", "Video.con")));
-
-        // The player changes the new profile in-game: the next sync keeps it.
-        Put("0003", "Video.con", GameNewProfileVideo);
-        sync.Sync(Profiles, isShared: false, "respy");
-
-        Assert.Equal(800, Video("0003").ResolutionWidth);
-    }
-
-    [Fact]
-    public void Sync_ProfilesFolderDeleted_RecreatedProfileWithSameNameIsNew()
-    {
-        var sync = Create();
-        PutAccount("0001", "someone");
-        sync.Sync(Profiles, isShared: false, "respy");
-
-        // The player deletes the Profiles folder; the next launch sees it empty.
-        Directory.Delete(Profiles, true);
-        Directory.CreateDirectory(Profiles);
-        sync.Sync(Profiles, isShared: false, "respy");
-
-        PutAccount("0001", "someone");
-        sync.Sync(Profiles, isShared: false, "respy");
-
-        Assert.Equal(2560, Video("0001").ResolutionWidth);
-    }
-
-    [Fact]
-    public void Sync_KnownProfilesArePerPlatform()
-    {
-        var sync = Create();
-        sync.Sync(Profiles, isShared: false, "respy");
-        PutAccount("0001", "someone");
-
-        sync.Sync(Profiles, isShared: false, "novgames");
-
-        Assert.Equal(800, Video("0001").ResolutionWidth);
     }
 
     [Fact]
     public void Sync_SharedFolder_WritesNothing()
     {
-        var sync = Create();
         Put("Default", "Video.con", GameNewProfileVideo);
-        sync.Sync(Profiles, isShared: true, "respy");
+        PutAccount("0002", "someone", 0);
+
+        Create().Sync(Profiles, isShared: true);
 
         Assert.Equal(800, Video("Default").ResolutionWidth);
-        Assert.False(_registry.HasOption(GameId, "profiles.known.respy"));
+        Assert.Equal(800, Video("0002").ResolutionWidth);
     }
 
     [Fact]
     public void ApplyToAll_WritesDefaultAndEveryAccount()
     {
         Put("Default", "Video.con", GameNewProfileVideo);
-        PutAccount("0001", "someone");
-        PutAccount("0002", "other");
+        PutAccount("0001", "someone", 3);
+        PutAccount("0002", "other", 3);
         var video = new GameVideoSettings { ResolutionWidth = 1920, ResolutionHeight = 1080, RefreshRate = 60 };
 
         Create().ApplyToAll(Profiles, video, null);
@@ -220,10 +203,9 @@ AudioSettings.setEnableEAX 1
     {
         var sync = Create();
         sync.SaveVideo(new GameVideoSettings { ResolutionWidth = 1920, ResolutionHeight = 1200, RefreshRate = 75, TerrainQuality = 2 });
-        sync.Sync(Profiles, isShared: false, "respy");
+        PutAccount("0001", "someone", 0);
 
-        PutAccount("0001", "someone");
-        sync.Sync(Profiles, isShared: false, "respy");
+        sync.Sync(Profiles, isShared: false);
 
         Assert.Equal((1920, 1200, 75), (Video("0001").ResolutionWidth, Video("0001").ResolutionHeight, Video("0001").RefreshRate));
         Assert.Equal(2, Video("0001").TerrainQuality);
