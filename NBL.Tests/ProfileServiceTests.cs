@@ -59,8 +59,8 @@ public sealed class ProfileServiceTests : IDisposable
         Assert.Equal(Live, path);
         Assert.False(s.IsShared);
         Assert.True(File.Exists(Path.Combine(Live, "Global.con")));
-        Assert.True(File.Exists(Path.Combine(Live, "0001", "Profile.con")));
         Assert.True(File.Exists(Path.Combine(Live, "Default", "Profile.con")));
+        Assert.False(Directory.Exists(Path.Combine(Live, "0001")));
     }
 
     [Fact]
