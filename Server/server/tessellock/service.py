@@ -41,12 +41,6 @@ class Service(ABC):
 		if not record and not null: raise NotFoundSException(0, f"Record {field} = {value} not found")
 		return record
 
-	async def get_from_id(self, ident: int | str):
-		if isinstance(ident, str):
-			return await self._get("uuid", ident)
-		elif isinstance(ident, int):
-			return await self._get("id", ident)
-
 	async def _remove(self, field: str, value: object):
 		record = self.get(field, value)
 		await record.delete()

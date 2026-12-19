@@ -33,6 +33,11 @@ import asyncio
 from pathlib import Path
 from jinja2 import FileSystemLoader
 import os
+import redis.asyncio as redis
+from .sadaps import Sadaps, IpBannedSadapsException
+import logging
+from logging.handlers import QueueHandler, QueueListener
+import sys
 
 
 class Tessellock:
@@ -42,6 +47,7 @@ class Tessellock:
 
 	def __init__(self,
 		fa_app: FastAPI,
+		redis: redis.ConnectionPool,
 		secret_key: str,
 		prefix: str = "/api",
 		admin_panel_title: str = "Admin",
@@ -58,6 +64,7 @@ class Tessellock:
 	):
 		self.__dev_mode = dev_mode
 		self.__fa_app = fa_app
+		self.__redis = redis
 		current_dir = Path(__file__).resolve().parent
 		self.__admin_panel = Admin(title=admin_panel_title, auth_provider=TessellockAuthProvider(self), secret_key=secret_key, static_dir=os.path.join(current_dir, "resources", "static"), templates_dir=os.path.join(current_dir, "resources", "templates"), additional_loaders=additional_template_paths)
 		self.__prefix = prefix
@@ -80,6 +87,8 @@ class Tessellock:
 		self.__gc_invalid_group_permissions = gc_invalid_group_permissions
 		self.__zone_info = ZoneInfo(self.__timezone)
 		self.__gc_scheduler = AsyncIOScheduler() # Garbage Collector
+		self.__sadaps = Sadaps(self)
+		self.__logger = logging.getLogger("tessellock")
 
 		self.__router_api = APIRouter(prefix=self.__prefix)
 
@@ -115,6 +124,8 @@ class Tessellock:
 		self.add_exception_handler(GroupNotEnableSException, status_code=400, detail=self.p(20, "Group is not enabled"))
 		self.add_exception_handler(InvalidId32SException, status_code=400, detail=self.p(21, "Provided id has an incorrect format; a hexadecimal string of size 32 is allowed"))
 		self.add_exception_handler(ServiceException, status_code=400, detail=self.p(22, "Unhandled error"))
+		self.add_exception_handler(IpBannedSadapsException, status_code=400, detail=self.p(23, "Attempt rejected, try again later"))
+		self.add_exception_handler(SourceSessionNotFountSException, status_code=400, detail=self.p(24, "Session source not found"))
 
 		self.__multilingual.add_dict("en", en_phrases)
 		self.__multilingual.add_dict("ru", ru_phrases)
@@ -153,6 +164,15 @@ class Tessellock:
 
 	@property
 	def app(self) -> FastAPI: return self.__fa_app
+
+	@property
+	def redis(self) -> redis.Redis: return redis.Redis(connection_pool=self.__redis)
+
+	@property
+	def sadaps(self) -> Sadaps: return self.__sadaps
+
+	@property
+	def logger(self): return self.__logger
 
 	@property
 	def account_service(self) -> AccountService: return self.__account_service

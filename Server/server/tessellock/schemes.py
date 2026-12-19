@@ -73,3 +73,17 @@ class GroupB(BaseModel):
 class AccountPermissions(BaseModel):
 	account_id: str
 	permissions: list[Permission]
+
+class DataIp(BaseModel):
+	ip: str
+	country: str
+	country_code: str
+	city: str
+	risk_score: int
+	is_mobile: bool
+	is_vpn: bool
+	is_tor: bool
+	is_proxy: bool
+	is_datacenter: bool
+	isp: str
+	asn: str

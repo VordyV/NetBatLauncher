@@ -28,3 +28,4 @@ class AccNotEnableSException(ServiceException): pass
 class GroupAlreadyEnableSException(ServiceException): pass
 class GroupNotEnableSException(ServiceException): pass
 class InvalidId32SException(ServiceException): pass
+class SourceSessionNotFountSException(ServiceException): pass

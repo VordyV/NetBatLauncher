@@ -26,6 +26,7 @@ from fastapi.responses import Response
 from .server_status import ServerStatus
 from .resumable_uploads import ResumableUploadManager, register_resumable_upload_routes
 from loguru import logger
+import redis.asyncio as redis
 import os
 import nbl_server
 import ipaddress
@@ -39,7 +40,8 @@ class NetBatLauncherServer:
 		self.__timezone = os.getenv("TIMEZONE", "Europe/Moscow")
 		self.__app = FastAPI(lifespan=self._lifespan, version=nbl_server.__version__, title="NBL Server", description="API server for the Net Bat Launcher")
 		current_dir = Path(__file__).resolve().parent
-		self.__tsl = Tessellock(fa_app=self.__app, secret_key=key, timezone=self.__timezone, additional_template_paths=[FileSystemLoader(os.path.join(current_dir, "resources", "components"))])
+		self.__redis_pool = redis.ConnectionPool(host=os.getenv("REDIS_HOST", "localhost"), port=int(os.getenv("REDIS_PORT", 6379)), db=int(os.getenv("REDIS_DATABASE", 0)), max_connections=int(os.getenv("REDIS_MAX_CONNS", 10)), decode_responses=True)
+		self.__tsl = Tessellock(fa_app=self.__app, redis=self.__redis_pool, secret_key=key, timezone=self.__timezone, additional_template_paths=[FileSystemLoader(os.path.join(current_dir, "resources", "components"))])
 		self.__db_url = os.getenv("DB_URL", "sqlite://:memory:")
 		self.__game_service = GameService(self)
 		self.__game_client_service = GameClientService(self)

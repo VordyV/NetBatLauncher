@@ -1,5 +1,6 @@
 from starlette_admin.contrib.tortoise import ModelView, InlineModelView
 from starlette.requests import Request
+from starlette_admin import CustomView
 
 
 class APView(ModelView):
@@ -42,3 +43,17 @@ class APView(ModelView):
 			return request.state.admin_user.is_op or action in request.state.admin_user.permissions
 
 		return await super().is_action_allowed(request, name)
+
+class CustomAPView(CustomView):
+
+	permission_read: str
+
+	def __init__(self, core, *args, **kwargs):
+		self.__core = core
+		super().__init__(*args, **kwargs)
+
+	@property
+	def core(self): return self.__core
+
+	def is_accessible(self, request: Request) -> bool:
+		return request.state.admin_user.is_op or self.permission_read in request.state.admin_user.permissions

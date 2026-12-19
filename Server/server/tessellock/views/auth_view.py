@@ -12,9 +12,12 @@ async def on_auth_register(ctx: UVC, data: RegisterRequest):
 
 @auth_router.post("/login")
 async def on_auth_login(ctx: UVC, data: LoginRequest) -> AccountSession:
-	aid = await ctx.core.account_service.authenticate(data.name_or_email, data.password)
 	user_agent = ctx.request.headers.get("user-agent", "")
-	token = await ctx.core.account_service.authorize(aid, ip_address(ctx.request.client.host), user_agent)
+	addr = ip_address(ctx.request.client.host)
+
+	aid = await ctx.core.account_service.authenticate(data.name_or_email, data.password, addr, user_agent)
+
+	token = await ctx.core.account_service.authorize(aid, addr, user_agent)
 	return AccountSession(access_token=token)
 
 @auth_router.get("/logout")

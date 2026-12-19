@@ -41,6 +41,24 @@ class AccountSessionModel(Model):
 	class Meta:
 		table=f"{PREFIX_TABLE_NAME}_account_session"
 
+class SourceAccountSessionModel(Model):
+	id = fields.IntField(primary_key=True)
+	session = fields.OneToOneField("models.AccountSessionModel", on_delete=fields.CASCADE)
+	country = fields.CharField(max_length=128)
+	country_code = fields.CharField(max_length=2)
+	city = fields.CharField(max_length=128)
+	risk_score = fields.IntField()
+	is_mobile = fields.BooleanField()
+	is_vpn = fields.BooleanField()
+	is_tor = fields.BooleanField()
+	is_proxy = fields.BooleanField()
+	is_datacenter = fields.BooleanField()
+	isp = fields.CharField(max_length=128)
+	asn = fields.CharField(max_length=128)
+
+	class Meta:
+		table=f"{PREFIX_TABLE_NAME}_source_account_session"
+
 class PermissionGroupModel(Model):
 	id = fields.IntField(primary_key=True)
 	name = fields.CharField(max_length=128, unique=True)

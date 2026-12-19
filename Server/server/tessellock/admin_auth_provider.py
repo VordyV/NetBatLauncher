@@ -1,7 +1,11 @@
+from __future__ import annotations
+from typing import TYPE_CHECKING
+if TYPE_CHECKING: from tessellock import Tessellock
 from starlette_admin.auth import AdminUser, AuthProvider, LoginFailed
 from starlette.requests import Request
 from ipaddress import ip_address
 from dataclasses import dataclass, field
+from .sadaps import IpBannedSadapsException, ProblemsRedisSadapsException
 import traceback
 
 
@@ -15,41 +19,47 @@ class TessellockAdminUser(AdminUser):
 
 class TessellockAuthProvider(AuthProvider):
 
-	def __init__(self, core, *args, **kwargs):
+	def __init__(self, core: Tessellock, *args, **kwargs):
 		self.__core = core
 		super().__init__(*args, **kwargs)
 
-	@property
-	def core(self): return self.__core
-
 	async def login(self, username: str, password: str, remember_me: bool, request: Request) -> None:
+		user_agent = request.headers.get("user-agent", "")
+		addr = ip_address(request.client.host)
 		try:
-			aid = await self.core.account_service.authenticate(name_or_email=username, password=password, login_admin_panel=True)
-			user_agent = request.headers.get("user-agent", "")
-			token = await self.core.account_service.authorize(account_id=aid, ip_address=ip_address(request.client.host), agent=user_agent)
+			aid = await self.__core.account_service.authenticate(name_or_email=username, password=password, ip_address=addr, agent=user_agent, login_admin_panel=True)
+			token = await self.__core.account_service.authorize(account_id=aid, ip_address=addr, agent=user_agent)
 			request.session["token"] = token
-		except Exception as err:
+		except IpBannedSadapsException:
+			raise LoginFailed("Attempt rejected, try again later")
+		except ProblemsRedisSadapsException:
+			raise LoginFailed("Login is impossible. Report the problem to the administrator")
+		except Exception:
+			traceback.print_exc()
 			raise LoginFailed("Invalid username or password")
 
 	async def authenticate(self, request: Request) -> TessellockAdminUser | None:
 		token = request.session.get("token")
 		if not token: return None
+		user_agent = request.headers.get("user-agent", "")
+		addr = ip_address(request.client.host)
 		try:
-			aid, sessid = await self.core.account_session_service.authenticate(token, login_admin_panel=True)
-			acc = await self.core.account_service.get(account_id=aid)
-			perms = await self.core.account_service.get_permission_codes(account_id=aid)
+			aid, sessid = await self.__core.account_session_service.authenticate(token, login_admin_panel=True)
+			acc = await self.__core.account_service.get(account_id=aid)
+			perms = await self.__core.account_service.get_permission_codes(account_id=aid)
 			return TessellockAdminUser(username=acc.name, session_id=sessid, account_id=aid, permissions=perms, is_op=acc.is_op, account_uuid=acc.id)
 		except Exception:
-			traceback.print_exc()
+			#traceback.print_exc()
 			return None
 
 	async def logout(self, request: Request) -> None:
 		admin_user = request.state.admin_user
 		token = request.session.get("token")
 		if not token: return None
-
+		user_agent = request.headers.get("user-agent", "")
+		addr = ip_address(request.client.host)
 		try:
-			await self.core.account_session_service.delete(admin_user.session_id, initiator=admin_user.account_uuid)
+			await self.__core.account_session_service.delete(admin_user.session_id, initiator=admin_user.account_uuid)
 		except Exception:
 			return None
 
