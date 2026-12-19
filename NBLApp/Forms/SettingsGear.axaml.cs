@@ -17,6 +17,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace NBLApp.Forms;
@@ -29,10 +30,12 @@ public partial class SettingsGear : UserControl
     private VideoSettingsService? VideoSettingsService;
     private List<DisplayMode> AvailableDisplayModes = new();
     private GameVideoSettings VideoSettings = new();
+    private string LoadedVideoSettings = "";
     private bool VideoSettingsAvailable;
 
     private AudioSettingsService? AudioSettingsService;
     private GameAudioSettings AudioSettings = new();
+    private string LoadedAudioSettings = "";
     private bool AudioSettingsAvailable;
     private string? _selectedGamePath;
 
@@ -65,6 +68,10 @@ public partial class SettingsGear : UserControl
         ConfigureCheckBoxText(CheckBoxVoipBoost);
 
         LoadLanguageSettings();
+
+        if (Game.TryGetPath(out _))
+            Game.SyncProfileSettings();
+
         LoadVideoSettings();
         LoadAudioSettings();
         LoadGameConfigSettings();
@@ -337,6 +344,7 @@ public partial class SettingsGear : UserControl
         {
             VideoSettingsService = new VideoSettingsService(VideoSettingsPath.GetPath());
             VideoSettings = VideoSettingsService.Load();
+            LoadedVideoSettings = JsonSerializer.Serialize(VideoSettings);
             VideoSettingsAvailable = true;
             TextBlockVideoSettingsStatus.IsVisible = false;
 
@@ -382,8 +390,8 @@ public partial class SettingsGear : UserControl
             FillQualityComboBox(ComboBoxTerrain, VideoSettings.TerrainQuality);
             FillQualityComboBox(ComboBoxGeometry, VideoSettings.GeometryQuality);
             FillQualityComboBox(ComboBoxLighting, VideoSettings.LightingQuality);
-            FillQualityComboBox(ComboBoxDynamicLighting, VideoSettings.DynamicLightingQuality);
-            FillQualityComboBox(ComboBoxDynamicShadows, VideoSettings.DynamicShadowsQuality);
+            FillQualityComboBox(ComboBoxDynamicLighting, VideoSettings.DynamicLightingQuality, canBeOff: true);
+            FillQualityComboBox(ComboBoxDynamicShadows, VideoSettings.DynamicShadowsQuality, canBeOff: true);
             FillQualityComboBox(ComboBoxEffects, VideoSettings.EffectsQuality);
             FillQualityComboBox(ComboBoxTextures, VideoSettings.TextureQuality);
             FillQualityComboBox(ComboBoxTextureFiltering, VideoSettings.TextureFilteringQuality);
@@ -411,15 +419,24 @@ public partial class SettingsGear : UserControl
     {
         ComboBoxDisplayMode.IsEnabled = VideoSettingsAvailable;
     }
-    private void FillQualityComboBox(ComboBox comboBox, int value)
+    // The game stores Low/Medium/High as 1-3; dynamic light and shadows can also be Off (0).
+    private void FillQualityComboBox(ComboBox comboBox, int value, bool canBeOff = false)
     {
-        comboBox.ItemsSource = new[]
-        {
-            Locale.Get("Low"), Locale.Get("Medium"),
-            Locale.Get("High"), Locale.Get("VeryHigh")
-        };
-        comboBox.SelectedIndex = Math.Clamp(value, 0, 3);
+        List<string> items = new();
+
+        if (canBeOff)
+            items.Add(Locale.Get("Off"));
+
+        items.AddRange(new[] { Locale.Get("Low"), Locale.Get("Medium"), Locale.Get("High") });
+
+        comboBox.ItemsSource = items;
+        comboBox.SelectedIndex = canBeOff
+            ? Math.Clamp(value, 0, 3)
+            : Math.Clamp(value, 1, 3) - 1;
     }
+
+    private static int GetQuality(ComboBox comboBox, bool canBeOff = false) =>
+        Math.Max(comboBox.SelectedIndex, 0) + (canBeOff ? 0 : 1);
     private void SaveVideoSettings()
     {
         if (!VideoSettingsAvailable || VideoSettingsService == null)
@@ -436,14 +453,14 @@ public partial class SettingsGear : UserControl
             VideoSettings.RefreshRate = mode.RefreshRate;
         }
 
-        VideoSettings.TerrainQuality = ComboBoxTerrain.SelectedIndex;
-        VideoSettings.GeometryQuality = ComboBoxGeometry.SelectedIndex;
-        VideoSettings.LightingQuality = ComboBoxLighting.SelectedIndex;
-        VideoSettings.DynamicLightingQuality = ComboBoxDynamicLighting.SelectedIndex;
-        VideoSettings.DynamicShadowsQuality = ComboBoxDynamicShadows.SelectedIndex;
-        VideoSettings.EffectsQuality = ComboBoxEffects.SelectedIndex;
-        VideoSettings.TextureQuality = ComboBoxTextures.SelectedIndex;
-        VideoSettings.TextureFilteringQuality = ComboBoxTextureFiltering.SelectedIndex;
+        VideoSettings.TerrainQuality = GetQuality(ComboBoxTerrain);
+        VideoSettings.GeometryQuality = GetQuality(ComboBoxGeometry);
+        VideoSettings.LightingQuality = GetQuality(ComboBoxLighting);
+        VideoSettings.DynamicLightingQuality = GetQuality(ComboBoxDynamicLighting, canBeOff: true);
+        VideoSettings.DynamicShadowsQuality = GetQuality(ComboBoxDynamicShadows, canBeOff: true);
+        VideoSettings.EffectsQuality = GetQuality(ComboBoxEffects);
+        VideoSettings.TextureQuality = GetQuality(ComboBoxTextures);
+        VideoSettings.TextureFilteringQuality = GetQuality(ComboBoxTextureFiltering);
 
         VideoSettings.AntialiasingSamples = ComboBoxAntialiasing.SelectedIndex switch
         {
@@ -456,7 +473,32 @@ public partial class SettingsGear : UserControl
         VideoSettings.ViewDistanceScale = (float)SliderViewDistance.Value;
         VideoSettings.UseBloom = CheckBoxBloom.IsChecked == true;
 
-        VideoSettingsService.Save(VideoSettings);
+        if (JsonSerializer.Serialize(VideoSettings) != LoadedVideoSettings)
+            ApplyLauncherSettings(VideoSettings, null);
+    }
+
+    private void ApplyLauncherSettings(GameVideoSettings? video, GameAudioSettings? audio)
+    {
+        var sync = new ProfileSettingsSync(Game.GetRegistry(), Game.Id);
+
+        if (video != null)
+            sync.SaveVideo(video);
+        if (audio != null)
+            sync.SaveAudio(audio);
+
+        var profiles = new ProfileService();
+        string root = profiles.PrepareLive();
+
+        if (!profiles.IsShared)
+        {
+            sync.ApplyToAll(root, video, audio);
+            return;
+        }
+
+        if (video != null)
+            VideoSettingsService?.Save(video);
+        if (audio != null)
+            AudioSettingsService?.Save(audio);
     }
     private void DisableAudioSettings()
     {
@@ -486,6 +528,7 @@ public partial class SettingsGear : UserControl
         {
             AudioSettingsService = new AudioSettingsService(AudioSettingsPath.GetPath());
             AudioSettings = AudioSettingsService.Load();
+            LoadedAudioSettings = JsonSerializer.Serialize(AudioSettings);
             AudioSettingsAvailable = true;
             TextBlockAudioSettingsStatus.IsVisible = false;
 
@@ -538,7 +581,8 @@ public partial class SettingsGear : UserControl
         AudioSettings.VoipUsePushToTalk = CheckBoxVoipPushToTalk.IsChecked == true;
         AudioSettings.VoipBoostEnabled = CheckBoxVoipBoost.IsChecked == true;
 
-        AudioSettingsService.Save(AudioSettings);
+        if (JsonSerializer.Serialize(AudioSettings) != LoadedAudioSettings)
+            ApplyLauncherSettings(null, AudioSettings);
     }
 
     private void UpdateVolumeText(TextBlock textBlock, double value)
@@ -652,8 +696,8 @@ public partial class SettingsGear : UserControl
             FillQualityComboBox(ComboBoxTerrain, VideoSettings.TerrainQuality);
             FillQualityComboBox(ComboBoxGeometry, VideoSettings.GeometryQuality);
             FillQualityComboBox(ComboBoxLighting, VideoSettings.LightingQuality);
-            FillQualityComboBox(ComboBoxDynamicLighting, VideoSettings.DynamicLightingQuality);
-            FillQualityComboBox(ComboBoxDynamicShadows, VideoSettings.DynamicShadowsQuality);
+            FillQualityComboBox(ComboBoxDynamicLighting, VideoSettings.DynamicLightingQuality, canBeOff: true);
+            FillQualityComboBox(ComboBoxDynamicShadows, VideoSettings.DynamicShadowsQuality, canBeOff: true);
             FillQualityComboBox(ComboBoxEffects, VideoSettings.EffectsQuality);
             FillQualityComboBox(ComboBoxTextures, VideoSettings.TextureQuality);
             FillQualityComboBox(ComboBoxTextureFiltering, VideoSettings.TextureFilteringQuality);
