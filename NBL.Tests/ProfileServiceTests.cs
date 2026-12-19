@@ -60,6 +60,18 @@ public sealed class ProfileServiceTests : IDisposable
         Assert.False(s.IsShared);
         Assert.True(File.Exists(Path.Combine(Live, "Global.con")));
         Assert.True(File.Exists(Path.Combine(Live, "0001", "Profile.con")));
+        Assert.True(File.Exists(Path.Combine(Live, "Default", "Profile.con")));
+    }
+
+    [Fact]
+    public void PrepareLive_DefaultWithoutProfile_AddsProfileAndKeepsTheRest()
+    {
+        Put(Path.Combine(Live, "Default"), "Video.con", "player-video");
+
+        Create().PrepareLive();
+
+        Assert.Contains("LocalProfile.setName \"Default\"", Get(Path.Combine(Live, "Default"), "Profile.con"));
+        Assert.Equal("player-video", Get(Path.Combine(Live, "Default"), "Video.con"));
     }
 
     [Fact]
@@ -84,6 +96,7 @@ public sealed class ProfileServiceTests : IDisposable
         Assert.Equal("marker-original", Get(Path.Combine(Storage, "original"), "Global.con"));
         Assert.True(Directory.Exists(Path.Combine(Storage, "respy")));
         Assert.DoesNotContain("marker", Get(Live, "Global.con"));
+        Assert.True(File.Exists(Path.Combine(Live, "Default", "Profile.con")));
 
         await s.SwitchAsync("respy", "original");
 

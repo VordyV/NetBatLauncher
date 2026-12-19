@@ -707,7 +707,9 @@ sv.allowTitanMovement 1
         EnsureConfig(profile, "DemoBookmarks.con", DefaultDemoBookmarks);
         EnsureConfig(profile, "mapList.con", DefaultMapList);
 
+        // Global.con leaves the default user empty, so the game loads Default and shows "Unable to open current profile" without Profile.con.
         string fallback = Path.Combine(root, "Default");
+        EnsureConfig(fallback, "Profile.con", DefaultProfile);
         EnsureConfig(fallback, "Video.con", FallbackVideo);
         EnsureConfig(fallback, "Audio.con", FallbackAudio);
         EnsureConfig(fallback, "ServerSettings.con", FallbackServerSettings);
