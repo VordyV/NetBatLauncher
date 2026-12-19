@@ -575,13 +575,25 @@ public partial class MainView : View
             {
                 case GameStatus.NotInstalled:
                     {
+                        // The game install always sets up Original, so remember the platform picked before it.
+                        string chosenClient = GetSelectedClientId();
+
                         var context = new DialogContext();
                         await OverlayDialog.ShowCustomAsync<SimpInst>(new SimpInst(Launcher, Game) { DataContext = context }, context, hostId: "main", options: new OverlayDialogOptions { CanResize = false });
                         await Game.CheckInstall();
                         await UpdateButtonMA(Game.Status);
 
-                        if (Game.IsInstall)
-                            await UpdateClients(await Game.GetClients());
+                        if (!Game.IsInstall)
+                            break;
+
+                        await UpdateClients(await Game.GetClients());
+
+                        if (!chosenClient.Equals(Launcher.ClientId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            SelectClientInComboBox(chosenClient);
+                            await InstallAndSwitchClientAsync(chosenClient);
+                            await UpdateButtonMA(Game.Status);
+                        }
 
                         break;
                     }
@@ -592,35 +604,7 @@ public partial class MainView : View
 
                         if (!IsClientInstalled(clientId))
                         {
-                            Button_MainAction.IsEnabled = false;
-
-                            try
-                            {
-                                var context = new DialogContext();
-                                var window = new SimpInst(Launcher, Game, clientId, false) { DataContext = context };
-                                await OverlayDialog.ShowCustomAsync<SimpInst>(window, context, hostId: "main", options: new OverlayDialogOptions { CanResize = false });
-
-                                if (!window.OperationSucceeded)
-                                    break;
-
-                                await Game.GetClients();
-
-                                if (!IsClientInstalled(clientId))
-                                    throw new Exception($"Клиент '{clientId}' не установлен.");
-
-                                await SwitchClientWithProfilesAsync(clientId);
-                                await UpdateClients(await Game.GetClients());
-                                await UpdateButtonMA(Game.Status);
-                            }
-                            catch (Exception ex)
-                            {
-                                Notify.ShowError(Locale.Get("ClientChangeFailed"), ex.Message);
-                            }
-                            finally
-                            {
-                                Button_MainAction.IsEnabled = true;
-                            }
-
+                            await InstallAndSwitchClientAsync(clientId);
                             break;
                         }
                         string currentClient;
@@ -662,6 +646,61 @@ public partial class MainView : View
         {
             Logger.Error("Main action failed.", ex);
             Notify.ShowError(Locale.Get("GameLaunchFailed"), ex.Message);
+        }
+    }
+
+    private async Task InstallAndSwitchClientAsync(string clientId)
+    {
+        Button_MainAction.IsEnabled = false;
+
+        try
+        {
+            var context = new DialogContext();
+            var window = new SimpInst(Launcher, Game, clientId, false) { DataContext = context };
+            await OverlayDialog.ShowCustomAsync<SimpInst>(window, context, hostId: "main", options: new OverlayDialogOptions { CanResize = false });
+
+            if (!window.OperationSucceeded)
+                return;
+
+            await Game.GetClients();
+
+            if (!IsClientInstalled(clientId))
+                throw new Exception($"Клиент '{clientId}' не установлен.");
+
+            await SwitchClientWithProfilesAsync(clientId);
+            await UpdateClients(await Game.GetClients());
+            await UpdateButtonMA(Game.Status);
+        }
+        catch (Exception ex)
+        {
+            Notify.ShowError(Locale.Get("ClientChangeFailed"), ex.Message);
+        }
+        finally
+        {
+            Button_MainAction.IsEnabled = true;
+        }
+    }
+
+    // Selects the platform in the dropdown without starting a platform switch.
+    private void SelectClientInComboBox(string clientId)
+    {
+        bool wasUpdating = isUpdatingClients;
+        isUpdatingClients = true;
+
+        try
+        {
+            foreach (ComboBoxItem item in ComboBoxClients.Items)
+            {
+                if (item.Name?.EndsWith($"_{clientId}", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    ComboBoxClients.SelectedItem = item;
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            isUpdatingClients = wasUpdating;
         }
     }
 
