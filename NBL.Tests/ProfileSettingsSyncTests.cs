@@ -95,6 +95,30 @@ AudioSettings.setEnableEAX 1
     }
 
     [Fact]
+    public void FindPlayerProfile_RememberedUser_HasPriorityOverLastOnlineUser()
+    {
+        PutGlobal("0001", "other");
+        PutAccount("0001", "someone", 3);
+        PutAccount("0002", "other", 3);
+
+        Assert.Equal(
+            Path.Combine(Profiles, "0001"),
+            ProfileSettingsSync.FindPlayerProfile(Profiles));
+    }
+
+    [Fact]
+    public void FindPlayerProfile_MissingRememberedUser_FallsBackToLastOnlineUser()
+    {
+        PutGlobal("9999", "someone");
+        PutAccount("0001", "someone", 3);
+
+        Assert.Equal(
+            Path.Combine(Profiles, "0001"),
+            ProfileSettingsSync.FindPlayerProfile(Profiles));
+    }
+
+
+    [Fact]
     public void FindPlayerProfile_NotRemembered_ReturnsLastOnlineAccountsNewestProfile()
     {
         PutGlobal("", "someone");

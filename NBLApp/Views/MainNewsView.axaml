@@ -21,7 +21,7 @@
 
 				<TextBlock Text="Новости и события NetBat2142"
                            FontSize="12"
-                           Foreground="#89939F"/>
+                           Foreground="#D5DCE4"/>
 				<TextBlock
 		x:Name="ConnectionState"
 		Text="Подключение к серверу..."
@@ -80,7 +80,7 @@
 				<TextBlock Text="ПУБЛИКАЦИЯ"
                            FontSize="12"
                            FontWeight="Bold"
-                           Foreground="#82909E"/>
+                           Foreground="#D5DCE4"/>
 
 				<TextBlock Name="DetailTitle"
                            Text="Выберите новость"
@@ -94,7 +94,7 @@
 					<TextBlock Name="DetailMeta"
                                Text="NetBat Team"
                                FontSize="12"
-                               Foreground="#89939F"
+                               Foreground="#D5DCE4"
                                VerticalAlignment="Center"/>
 
 					<Border Grid.Column="1"
