@@ -425,7 +425,14 @@ public class Game
 
         SyncProfileSettings();
 
-        string[] args = BuildSavedLaunchParams();
+        List<string> launchArgs = BuildSavedLaunchParams().ToList();
+
+        int fpsLimit = Registry.Get(Id, "video.fpsLimit", 100);
+
+        launchArgs.Add("+game.lockfps");
+        launchArgs.Add(fpsLimit.ToString());
+
+        string[] args = launchArgs.ToArray();
 
         Logger.Info($"Launch parameters: {(args.Length > 0 ? string.Join(" ", args) : "none")}");
 

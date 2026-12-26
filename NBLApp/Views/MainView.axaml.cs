@@ -37,6 +37,7 @@ public partial class MainView : View
     private bool clientSyncFailed;
     private GameMod[] availableMods = [];
     private GameMod? selectedMod;
+    private readonly HashSet<string> installedModIds = new(StringComparer.OrdinalIgnoreCase);
     private bool isUpdatingMods;
 
     public MainView()
@@ -90,6 +91,8 @@ public partial class MainView : View
 
             await Game.CheckInstall();
 
+            ClientData[] clients = [];
+
             if (Game.IsInstall)
             {
                 try
@@ -101,24 +104,14 @@ public partial class MainView : View
                     Logger.Warning("Current client not selected.");
                 }
 
-                var clients = await Game.GetClients();
-
-                await UpdateClients(clients);
-
-                await SyncInstalledClientsAsync(clients);
-
                 clients = await Game.GetClients();
-                await UpdateClients(clients);
             }
-            else
-            {
-                await UpdateClients([]);
-            }
-
+            await UpdateClients(clients);
             await UpdateMods();
-            await UpdatePlatformStatus();
 
             isLoaded = true;
+
+            _ = RefreshRemoteDataAsync(clients);
 
             _ = UpdateLabelPlayers();
             _ = UpdateLabelPing();
@@ -128,6 +121,43 @@ public partial class MainView : View
         finally
         {
             isInitializing = false;
+        }
+    }
+    private async Task RefreshRemoteDataAsync(ClientData[] clients)
+    {
+        await Task.WhenAll(
+            RefreshRemoteClientsAsync(clients),
+            RefreshRemoteModsAsync(),
+            UpdatePlatformStatus());
+    }
+
+    private async Task RefreshRemoteClientsAsync(ClientData[] clients)
+    {
+        try
+        {
+            var serverClients = await Launcher.GetAvailableClientsAsync(Game.Id);
+            await UpdateClients(clients, serverClients);
+
+            Logger.Info($"Remote clients loaded: {serverClients.Length}");
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Failed to refresh remote clients: {ex.Message}");
+        }
+    }
+
+    private async Task RefreshRemoteModsAsync()
+    {
+        try
+        {
+            var serverMods = await Launcher.GetAvailableModsAsync(Game.Id);
+            await UpdateMods(serverMods);
+
+            Logger.Info($"Remote mods loaded: {serverMods.Length}");
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Failed to refresh remote mods: {ex.Message}");
         }
     }
     private async Task LoadPermanentNotificationsAsync()
@@ -271,6 +301,11 @@ public partial class MainView : View
 
     private bool IsClientInstalled(string clientId)
     {
+        if (!Game.IsInstall ||
+            !Game.TryGetPath(out string? gamePath) ||
+            string.IsNullOrWhiteSpace(gamePath))
+            return false;
+
         var client = Game.Clients.Values.FirstOrDefault(c =>
             c.ID.Equals(clientId, StringComparison.OrdinalIgnoreCase));
 
@@ -278,12 +313,22 @@ public partial class MainView : View
             return false;
 
         string clientPath = Path.Combine(
-            Game.GetPath(),
+            gamePath,
             Launcher.ClientsDir,
             clientId);
 
-        return System.IO.File.Exists(Path.Combine(clientPath,Launcher.ClientManifestFilename)) && client.Files.All(file =>
-            System.IO.File.Exists(Path.Combine(clientPath, file.Replace('/', Path.DirectorySeparatorChar))));
+        string manifestPath = Path.Combine(
+            clientPath,
+            Launcher.ClientManifestFilename);
+
+        if (!System.IO.File.Exists(manifestPath))
+            return false;
+
+        return client.Files.All(file =>
+            System.IO.File.Exists(
+                Path.Combine(
+                    clientPath,
+                    file.Replace('/', Path.DirectorySeparatorChar))));
     }
 
     private async Task SwitchClientWithProfilesAsync(string clientId)
@@ -309,52 +354,115 @@ public partial class MainView : View
             throw;
         }
     }
-    private async Task UpdateMods()
+    private async Task UpdateMods(GameMod[]? serverMods = null)
     {
         isUpdatingMods = true;
         ComboBoxMods.IsEnabled = false;
 
         try
         {
-            availableMods = await Launcher.GetAvailableModsAsync(Game.Id);
+            string? previousId = selectedMod?.Id;
+
+            if (ComboBoxMods.SelectedItem is ComboBoxItem selected)
+                previousId = selected.Tag?.ToString() ?? previousId;
+
+            installedModIds.Clear();
+
+            var mods = new Dictionary<string, GameMod>(
+                StringComparer.OrdinalIgnoreCase);
+            if (Game.TryGetPath(out string? gamePath) && gamePath != null)
+            {
+                string modsPath = Path.Combine(gamePath, "mods");
+
+                if (Directory.Exists(modsPath))
+                {
+                    foreach (string directory in Directory.GetDirectories(modsPath))
+                    {
+                        string id = Path.GetFileName(directory);
+
+                        if (string.IsNullOrWhiteSpace(id))
+                            continue;
+
+                        installedModIds.Add(id);
+
+                        mods[id] = new GameMod
+                        {
+                            Id = id,
+                            Name = id,
+                            Version = "",
+                            Developer = "",
+                            HasFiles = false,
+                            HasDefault = id.Equals(
+                                "bf2142",
+                                StringComparison.OrdinalIgnoreCase)
+                        };
+                    }
+                }
+            }
+            if (serverMods != null)
+            {
+                foreach (var mod in serverMods)
+                {
+                    if (string.IsNullOrWhiteSpace(mod.Id))
+                        continue;
+
+                    mods[mod.Id] = mod;
+                }
+            }
+
+            availableMods = mods.Values
+                .OrderByDescending(m => installedModIds.Contains(m.Id))
+                .ThenBy(m => m.Name)
+                .ToArray();
 
             ComboBoxMods.Items.Clear();
 
             foreach (var mod in availableMods)
             {
+                bool installed = installedModIds.Contains(mod.Id);
+
                 ComboBoxMods.Items.Add(new ComboBoxItem
                 {
-                    Content = $"{mod.Name} {mod.Version}",
-                    Tag = mod.Id
+                    Content = $"{mod.Name}" +
+                        (string.IsNullOrWhiteSpace(mod.Version)
+                            ? ""
+                            : $" {mod.Version}"),
+                    Tag = mod.Id,
+                    Foreground = installed
+                        ? Brushes.White
+                        : Brushes.Gray
                 });
             }
 
-            var defaultMod = availableMods.FirstOrDefault(m => m.HasDefault)
+            var defaultMod =
+                availableMods.FirstOrDefault(m =>
+                    installedModIds.Contains(m.Id) && m.HasDefault)
+                ?? availableMods.FirstOrDefault(m =>
+                    installedModIds.Contains(m.Id))
+                ?? availableMods.FirstOrDefault(m => m.HasDefault)
                 ?? availableMods.FirstOrDefault();
 
-            if (defaultMod != null)
-            {
-                ComboBoxMods.SelectedItem = ComboBoxMods.Items
-                    .Cast<ComboBoxItem>()
-                    .FirstOrDefault(item =>
-                        item.Tag?.ToString() == defaultMod.Id);
+            var preferredMod = availableMods.FirstOrDefault(m =>
+                m.Id.Equals(previousId, StringComparison.OrdinalIgnoreCase));
 
-                selectedMod = defaultMod;
-            }
+            selectedMod = preferredMod ?? defaultMod;
+
+            ComboBoxMods.SelectedItem = ComboBoxMods.Items
+                .Cast<ComboBoxItem>()
+                .FirstOrDefault(item =>
+                    item.Tag?.ToString() == selectedMod?.Id);
 
             ComboBoxMods.IsEnabled = availableMods.Length > 0;
 
-            Logger.Info($"Loaded {availableMods.Length} game mods.");
+            Logger.Info(
+                $"Loaded mods: total={availableMods.Length}, " +
+                $"installed={installedModIds.Count}, " +
+                $"remote={serverMods?.Length ?? 0}");
         }
         catch (Exception ex)
         {
-            availableMods = [];
-            selectedMod = null;
-
-            ComboBoxMods.Items.Clear();
-            ComboBoxMods.IsEnabled = false;
-
-            Logger.Warning($"Failed to load game mods: {ex.Message}");
+            Logger.Error("Failed to load local mods.", ex);
+            ComboBoxMods.IsEnabled = ComboBoxMods.Items.Count > 0;
         }
         finally
         {
@@ -403,7 +511,9 @@ public partial class MainView : View
         }
     }
 
-    protected async Task UpdateClients(ClientData[] clients)
+    protected async Task UpdateClients(
+    ClientData[] clients,
+    ApiClient[]? serverClients = null)
     {
         isUpdatingClients = true;
 
@@ -411,16 +521,21 @@ public partial class MainView : View
         {
             string current;
 
-            try { current = Game.GetCurrentClient(); }
-            catch { current = Launcher.ClientId; }
+            try
+            {
+                current = Game.GetCurrentClient();
+            }
+            catch
+            {
+                current = Launcher.ClientId;
+            }
 
             var available = new Dictionary<string, ApiClient>(
                 StringComparer.OrdinalIgnoreCase);
 
-            try
+            // Remote clients are optional.
+            if (serverClients != null)
             {
-                var serverClients = await Launcher.GetAvailableClientsAsync(Game.Id);
-
                 foreach (var client in serverClients)
                 {
                     if (string.IsNullOrWhiteSpace(client.Ident) ||
@@ -430,11 +545,8 @@ public partial class MainView : View
                     available[client.Ident] = client;
                 }
             }
-            catch (Exception ex)
-            {
-                Logger.Warning($"Failed to load available clients from API: {ex.Message}");
-            }
 
+            // Local clients always remain available.
             foreach (var client in clients)
             {
                 if (string.IsNullOrWhiteSpace(client.ID))
@@ -456,26 +568,42 @@ public partial class MainView : View
             ComboBoxClients.Items.Clear();
             ComboBoxClients.SelectedIndex = -1;
 
-            foreach (var client in available.Values)
+            foreach (var client in available.Values.OrderBy(c => c.Name))
             {
+                bool installed = IsClientInstalled(client.Ident);
+
                 ComboBoxClients.Items.Add(new ComboBoxItem
                 {
                     Content = string.IsNullOrWhiteSpace(client.Name)
-         ? client.Ident
-         : client.Name,
+                        ? client.Ident
+                        : client.Name,
+
                     Name = $"ComboBoxItemClients_{client.Ident}",
                     Tag = client.Ident,
-                    Foreground = IsClientInstalled(client.Ident)
-         ? Brushes.White
-         : Brushes.Gray
+                    Foreground = installed
+                        ? Brushes.White
+                        : Brushes.Gray
                 });
 
-                if (client.Ident.Equals(current, StringComparison.OrdinalIgnoreCase))
-                    ComboBoxClients.SelectedIndex = ComboBoxClients.ItemCount - 1;
+                if (client.Ident.Equals(
+                    current,
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    ComboBoxClients.SelectedIndex =
+                        ComboBoxClients.ItemCount - 1;
+                }
             }
 
-            if (ComboBoxClients.SelectedIndex < 0 && ComboBoxClients.ItemCount > 0)
+            if (ComboBoxClients.SelectedIndex < 0 &&
+                ComboBoxClients.ItemCount > 0)
+            {
                 ComboBoxClients.SelectedIndex = 0;
+            }
+
+            Logger.Info(
+                $"Loaded clients: total={available.Count}, " +
+                $"installed={clients.Length}, " +
+                $"remote={serverClients?.Length ?? 0}");
         }
         finally
         {

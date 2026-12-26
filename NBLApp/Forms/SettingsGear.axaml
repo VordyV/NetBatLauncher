@@ -144,7 +144,7 @@
 								</Grid>
 								<Grid ColumnDefinitions="*,220" RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
 									<TextBlock Grid.Row="1" Text="{loc:Translate FpsLimit}" VerticalAlignment="Center"/>
-									<ComboBox Name="ComboBoxFpsLimit" Grid.Row="1" Grid.Column="1"/>
+									<ComboBox Name="ComboBoxFpsLimit" Grid.Row="1" Grid.Column="1" IsEnabled="False"/>
 								</Grid>
 
 								<Grid ColumnDefinitions="*,220" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
