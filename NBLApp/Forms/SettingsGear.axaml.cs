@@ -636,17 +636,61 @@ public partial class SettingsGear : UserControl
     {
         var registry = Game.GetRegistry();
 
-        if (!Game.TryGetPath(out _) || !registry.HasSection(Game.Id))
+        if (!Game.TryGetPath(out string? gamePath) ||
+            string.IsNullOrWhiteSpace(gamePath) ||
+            !registry.HasSection(Game.Id))
             return;
 
         if (ComboBoxFpsLimit.SelectedIndex >= 0)
         {
             FpsLimit = FpsLimits[ComboBoxFpsLimit.SelectedIndex];
             registry.Set(Game.Id, "video.fpsLimit", FpsLimit);
+
+            SaveFpsLimitToGame(gamePath, FpsLimit);
         }
 
         VoiceHelpEnabled = CheckBoxVoiceHelp.IsChecked == true;
         registry.Set(Game.Id, "audio.voiceHelp", VoiceHelpEnabled);
+    }
+    private static void SaveFpsLimitToGame(string gamePath, int fps)
+    {
+        string configPath = Path.Combine(
+            gamePath,
+            "mods",
+            "bf2142",
+            "GameLogicInit.con");
+
+        string directory = Path.GetDirectoryName(configPath)!;
+        Directory.CreateDirectory(directory);
+
+        var lines = File.Exists(configPath)
+            ? File.ReadAllLines(configPath).ToList()
+            : new List<string>();
+
+        // Remove previous active game.lockfps commands.
+        lines.RemoveAll(line =>
+        {
+            string trimmed = line.TrimStart();
+
+            if (trimmed.StartsWith("rem ", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            string command = trimmed.Split(
+                [' ', '\t'],
+                StringSplitOptions.RemoveEmptyEntries
+            ).FirstOrDefault() ?? "";
+
+            return command.Equals(
+                "game.lockfps",
+                StringComparison.OrdinalIgnoreCase);
+        });
+
+        // Add the selected FPS limit.
+        lines.Add($"game.lockfps {fps}");
+
+        File.WriteAllLines(configPath, lines);
+
+        Logger.Info($"FPS limit applied to GameLogicInit.con: {fps}");
     }
     private async void OpenLogs_Click(object? sender, RoutedEventArgs e)
     {

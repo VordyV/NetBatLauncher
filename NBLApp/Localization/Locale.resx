@@ -577,13 +577,13 @@
     <value>Vanilla</value>
   </data>
   <data name="MapsFilterMods" xml:space="preserve">
-    <value>Mods</value>
+    <value>Custom</value>
   </data>
   <data name="MapsTypeVanilla" xml:space="preserve">
     <value>Vanilla</value>
   </data>
   <data name="MapsTypeMod" xml:space="preserve">
-    <value>Mod</value>
+    <value>Custom</value>
   </data>
   <data name="OpenMaximized" xml:space="preserve">
     <value>Open maximized</value>
