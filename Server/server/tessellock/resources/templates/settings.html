@@ -1,0 +1,108 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<div class="container-tight">
+
+    {% if save %}
+    <div class="alert alert-success" role="alert">
+      <div class="alert-icon">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" class="icon alert-icon">
+          <path d="M5 12l5 5l10 -10" />
+        </svg>
+      </div>
+      <div>
+        <div class="alert-description">Changes saved and applied</div>
+      </div>
+    </div>
+    {% endif %}
+
+    <form action="{{ request.url }}"
+          method="post"
+          autocomplete="off">
+        {{ csrf_input(request) }}
+
+        {% for section, settings in sections.items() %}
+            <h1>{{ section.title() }}</h1>
+            <div class="hr"></div>
+
+            {% for option, field in settings.items() %}
+                <div class="mb-3">
+                    {% if field.type == 'text' %}
+                        <label class="form-label">{{ option.title().replace("_", " ") }}</label>
+                        <input
+                            type="text"
+                            class="form-control"
+                            name="{{ section }}__{{ option }}"
+                            value="{{ field.value if field.value is not none else '' }}"
+                        />
+
+                    {% elif field.type == 'integer' %}
+                        <label class="form-label">{{ option.title().replace("_", " ") }}</label>
+                        <input
+                            type="number"
+                            step="1"
+                            class="form-control"
+                            name="{{ section }}__{{ option }}"
+                            value="{{ field.value if field.value is not none else '' }}"
+                        />
+
+                    {% elif field.type == 'float' %}
+                        <label class="form-label">{{ option.title().replace("_", " ") }}</label>
+                        <input
+                            type="number"
+                            step="any"
+                            class="form-control"
+                            name="{{ section }}__{{ option }}"
+                            value="{{ field.value if field.value is not none else '' }}"
+                        />
+
+                    {% elif field.type == 'textarea' %}
+                        <label class="form-label">{{ option.title().replace("_", " ") }}</label>
+                        <textarea
+                            class="form-control"
+                            name="{{ section }}__{{ option }}"
+                            rows="5"
+                        >{{ field.value if field.value is not none else '' }}</textarea>
+
+                    {% elif field.type == 'boolean' %}
+                        <label class="form-check form-switch">
+                            <input type="hidden" name="{{ section }}__{{ option }}" value="false">
+                            <input
+                                class="form-check-input"
+                                name="{{ section }}__{{ option }}"
+                                type="checkbox"
+                                value="true"
+                                {% if field.value %}checked{% endif %}
+                            />
+                            <span class="form-check-label">{{ option.title().replace("_", " ") }}</span>
+                        </label>
+
+                    {% elif field.type == 'select' %}
+                        <label class="form-label">{{ option.title().replace("_", " ") }}</label>
+                        <select class="form-select" name="{{ section }}__{{ option }}">
+                            {% if field.null %}
+                                <option value="" {% if field.value is none %}selected{% endif %}>None</option>
+                            {% endif %}
+
+                            {% for item in field.options %}
+                                <option
+                                    value="{{ item.value }}"
+                                    {% if item.value|string == field.value|string %}selected{% endif %}
+                                >{{ item.label }}</option>
+                            {% endfor %}
+                        </select>
+                    {% endif %}
+
+                    {% if field.desc %}
+                        <div class="form-text">{{ field.desc }}</div>
+                    {% endif %}
+                </div>
+            {% endfor %}
+        {% endfor %}
+
+        <div class="form-footer">
+            <button type="submit" class="btn btn-primary w-100">Save</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

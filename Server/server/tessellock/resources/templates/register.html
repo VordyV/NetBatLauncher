@@ -1,0 +1,70 @@
+{% extends "layout.html" %}
+
+{% block header %}
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+{% endblock %}
+{% block sidebar %}{% endblock %}
+
+{% block content %}
+<div class="container-tight">
+    <div class="card">
+        <form class="card card-md" action="{{ request.url }}" method="post" autocomplete="off">
+
+            {{ csrf_input(request) }}
+
+            <div class="card-body">
+                <h2 class="card-title text-center mb-4">Registration of a new account</h2>
+
+                {% if errors.general %}
+                <div class="alert alert-danger">{{ errors.general }}</div>
+                {% endif %}
+
+                <div class="mb-3">
+                    <label class="form-label required">Name</label>
+                    <input type="text" class="form-control {% if errors.name %}is-invalid{% endif %}" name="name" placeholder="Name" value="{{ values.name or '' }}">
+
+                    {% if errors.name %}
+                    <div class="invalid-feedback">{{ errors.name }}</div>
+                    {% endif %}
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label required">Email</label>
+                    <input type="email" class="form-control {% if errors.email %}is-invalid{% endif %}" name="email" placeholder="Email" value="{{ values.email or '' }}">
+
+                    {% if errors.email %}
+                    <div class="invalid-feedback">{{ errors.email }}</div>
+                    {% endif %}
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label required">Password</label>
+                    <input type="password" class="form-control {% if errors.password %}is-invalid{% endif %}" name="password" placeholder="Password">
+
+                    {% if errors.password %}
+                    <div class="invalid-feedback">{{ errors.password }}</div>
+                    {% endif %}
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label required">Re password</label>
+                    <input type="password" class="form-control {% if errors.repassword %}is-invalid{% endif %}" name="repassword" placeholder="Re password">
+
+                    {% if errors.repassword %}
+                    <div class="invalid-feedback">{{ errors.repassword }}</div>
+                    {% endif %}
+                </div>
+
+                {% if sk %}
+                <div class="cf-turnstile" data-sitekey="{{sk}}"></div>
+                {% endif %}
+
+                <div class="btn-list justify-content-end">
+                    <button type="submit" class="btn btn-primary w-100">Sign up</button>
+                    <a href="{{ login_url }}" class="btn btn-ghost-secondary w-100" role="button">Sing in</a>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
