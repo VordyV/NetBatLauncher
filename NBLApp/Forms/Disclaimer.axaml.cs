@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Irihi.Avalonia.Shared.Contracts;
 using NBL;
+using NBLApp.Localization;
 
 namespace NBLApp.Forms;
 
@@ -31,12 +32,12 @@ public partial class Disclaimer : UserControl
     {
         try
         {
-            string? text = await this.Launcher.Server.GetGameDisclaimer(this.Game.Id);
-            this.MarkdownLineText.Markdown = text ?? "";
+            string? text = await this.Launcher.Server.GetGameDisclaimer(this.Game.Id, langCode: Locale.CurrentCulture.TwoLetterISOLanguageName);
+            this.HtmlPanelText.Text = $"<html><head><style>body {{color:white; margin: 0px; padding: 0px;}} p {{margin: 0px; padding: 0px;}}</style></head><body>{text}</body></html>";
         }
         catch (Exception exception)
         {
-            this.MarkdownLineText.Markdown = "Failed to retrieve the text :(";
+            this.HtmlPanelText.Text = "Failed to retrieve the text :(";
         }
     }
 

@@ -30,3 +30,9 @@ class PermissionAPView(APView):
 
 	def can_delete(self, request: Request) -> bool:
 		return False
+
+	def can_import(self, request: Request) -> bool:
+		return False
+
+	def can_export(self, request: Request) -> bool:
+		return False

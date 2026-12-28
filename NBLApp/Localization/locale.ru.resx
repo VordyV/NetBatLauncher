@@ -577,13 +577,13 @@
     <value>Оригинал</value>
   </data>
   <data name="MapsFilterMods" xml:space="preserve">
-    <value>Моды</value>
+    <value>Кастомные</value>
   </data>
   <data name="MapsTypeVanilla" xml:space="preserve">
     <value>Оригинал</value>
   </data>
   <data name="MapsTypeMod" xml:space="preserve">
-    <value>Мод</value>
+    <value>Кастомный</value>
   </data>
   <data name="OpenMaximized" xml:space="preserve">
     <value>Открывать на весь экран</value>

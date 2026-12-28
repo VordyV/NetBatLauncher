@@ -29,6 +29,62 @@ public partial class MainGeneralView : View
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "NetBat2142",
         "server-favorites.json");
+    private static readonly string FiltersPath = Path.Combine(
+    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+    "NetBat2142", "server-filters.json");
+
+    private sealed class FilterSettings
+    {
+        public string Client { get; set; } = "*";
+        public string Mode { get; set; } = "*";
+        public string Map { get; set; } = "*";
+        public string Password { get; set; } = "*";
+        public bool Populated { get; set; }
+        public bool Favorites { get; set; }
+        public string Search { get; set; } = "";
+    }
+
+    private static FilterSettings LoadFilterSettings()
+    {
+        try
+        {
+            return System.IO.File.Exists(FiltersPath)
+                ? JsonSerializer.Deserialize<FilterSettings>(
+                    System.IO.File.ReadAllText(FiltersPath)) ?? new()
+                : new();
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Failed to load server filters: {ex.Message}");
+            return new();
+        }
+    }
+
+    private void SaveFilterSettings()
+    {
+        if (!_isInitialized) return;
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FiltersPath)!);
+
+            System.IO.File.WriteAllText(FiltersPath, JsonSerializer.Serialize(
+                new FilterSettings
+                {
+                    Client = _selectedClient,
+                    Mode = _selectedMode,
+                    Map = _selectedMap,
+                    Password = _selectedPassword,
+                    Populated = _onlyPopulated,
+                    Favorites = _favoritesOnly,
+                    Search = SearchBox.Text ?? ""
+                }));
+        }
+        catch (Exception ex)
+        {
+            Logger.Warning($"Failed to save server filters: {ex.Message}");
+        }
+    }
 
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer _ageTimer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -106,7 +162,7 @@ public partial class MainGeneralView : View
         PopulatedCountLabel.Text = Locale.Get("PopulatedCount");
         FreeSlotsLabel.Text = Locale.Get("FreeSlots");
 
-        SearchBox.Watermark = Locale.Get("ServerSearchPlaceholder");
+        SearchBox.PlaceholderText = Locale.Get("ServerSearchPlaceholder");
         PopulatedFilter.Content = Locale.Get("ServerFilterPopulated");
         FavoritesFilter.Content = Locale.Get("ServerFilterFavorites");
 
@@ -134,23 +190,6 @@ public partial class MainGeneralView : View
             UpdateRefreshInfo();
 
         EmptyState.Text = Locale.Get("ServerMonitorLoading");
-    }
-    private void PopulatedFilter_OnChanged(object? sender, RoutedEventArgs e)
-    {
-        if (!_isInitialized)
-            return;
-
-        _onlyPopulated = PopulatedFilter.IsChecked == true;
-        ApplyFilters();
-    }
-
-    private void FavoritesFilter_OnChanged(object? sender, RoutedEventArgs e)
-    {
-        if (!_isInitialized)
-            return;
-
-        _favoritesOnly = FavoritesFilter.IsChecked == true;
-        ApplyFilters();
     }
 
     private async Task RefreshServersAsync()
@@ -653,43 +692,58 @@ public partial class MainGeneralView : View
     }
 
     private void SearchBox_OnTextChanged(object? sender, TextChangedEventArgs e)
-        => ApplyFilters();
+    {
+        SaveFilterSettings();
+        ApplyFilters();
+    }
+    private void PopulatedFilter_OnChanged(object? sender, RoutedEventArgs e)
+    {
+        if (!_isInitialized) return;
+        _onlyPopulated = PopulatedFilter.IsChecked == true;
+        SaveFilterSettings();
+        ApplyFilters();
+    }
+
+    private void FavoritesFilter_OnChanged(object? sender, RoutedEventArgs e)
+    {
+        if (!_isInitialized) return;
+        _favoritesOnly = FavoritesFilter.IsChecked == true;
+        SaveFilterSettings();
+        ApplyFilters();
+    }
 
     private void ClientFilter_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!_isInitialized || _updatingFilters)
-            return;
-
+        if (!_isInitialized || _updatingFilters) return;
         _selectedClient = GetSelectedTag(ClientFilter);
+        SaveFilterSettings();
         ApplyFilters();
     }
 
     private void ModeFilter_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!_isInitialized || _updatingFilters)
-            return;
-
+        if (!_isInitialized || _updatingFilters) return;
         _selectedMode = GetSelectedTag(ModeFilter);
+        SaveFilterSettings();
         ApplyFilters();
     }
 
     private void MapFilter_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!_isInitialized || _updatingFilters)
-            return;
-
+        if (!_isInitialized || _updatingFilters) return;
         _selectedMap = GetSelectedTag(MapFilter);
+        SaveFilterSettings();
         ApplyFilters();
     }
 
     private void PasswordFilter_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (!_isInitialized || _updatingFilters)
-            return;
-
+        if (!_isInitialized || _updatingFilters) return;
         _selectedPassword = GetSelectedTag(PasswordFilter);
+        SaveFilterSettings();
         ApplyFilters();
     }
+
 
     private static string FormatMap(string map)
         => map.Replace('_', ' ');
@@ -706,6 +760,18 @@ public partial class MainGeneralView : View
 
     private void InitializeFilters()
     {
+        var saved = LoadFilterSettings();
+
+        _selectedClient = saved.Client;
+        _selectedMode = saved.Mode;
+        _selectedMap = saved.Map;
+        _selectedPassword = saved.Password;
+        _onlyPopulated = saved.Populated;
+        _favoritesOnly = saved.Favorites;
+
+        PopulatedFilter.IsChecked = _onlyPopulated;
+        FavoritesFilter.IsChecked = _favoritesOnly;
+        SearchBox.Text = saved.Search;
         PopulateComboBox(
             ClientFilter,
             Enumerable.Empty<(string Label, string Value)>(),
@@ -733,11 +799,6 @@ public partial class MainGeneralView : View
             },
             "*",
             Locale.Get("ServerFilterAnyPassword"));
-
-        _selectedClient = "*";
-        _selectedMode = "*";
-        _selectedMap = "*";
-        _selectedPassword = "*";
     }
 
     private sealed class ServerRow
