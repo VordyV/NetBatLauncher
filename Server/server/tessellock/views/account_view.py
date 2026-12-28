@@ -4,6 +4,7 @@ from ipaddress import ip_address
 from tessellock.view_context import UVC, VC, permission
 from tessellock.schemes import *
 from datetime import timedelta
+from fastapi import Query
 
 acc_router = APIRouter(prefix="/accounts")
 
@@ -21,10 +22,10 @@ async def on_acc_accounts_delete_me(ctx: VC):
 
 @acc_router.post("/changepassword/me")
 async def on_acc_accounts_change_pwd_me(ctx: VC, data: ChangePasswordRequest):
-	await ctx.core.account_service.change_password(account_id=ctx.account_id, password=data.password, new_password=data.new_password, initiator=ctx.account_id)
+	await ctx.core.account_service.change_password(account_id=ctx.account_id, password=data.password, new_password=data.new_password, initiator=ctx.account_id, exclude_session_id=ctx.session_id)
 
 @acc_router.get("/", dependencies=[Depends(permission("accounts.read"))])
-async def on_acc_accounts_get(ctx: VC, aid: AccountIdField = None, page: int = 1, size: int = 10) -> Account | list[Account]:
+async def on_acc_accounts_get(ctx: VC, aid: AccountIdField = None, page: int = Query(default=1, ge=1), size: int = Query(default=10, ge=1, le=100)) -> Account | list[Account]:
 	if aid:
 		return await ctx.core.account_service.get(account_id=await ctx.core.account_service.get_by_uuid(aid))
 	else:
@@ -48,11 +49,11 @@ async def on_acc_accounts_change_pwd(ctx: VC, data: ChangePasswordRequest, aid: 
 
 @acc_router.get("/groups/assign", dependencies=[Depends(permission("accounts.groups.assign"))])
 async def on_acc_assign_to_group(ctx: VC, aid: AccountIdField, gid: GroupIdField):
-	await ctx.core.account_service.add_group(account_id=await ctx.core.account_service.get_by_uuid(aid), group_id=gid, initiator=ctx.account_id)
+	await ctx.core.account_service.add_group(account_id=await ctx.core.account_service.get_by_uuid(aid), group_id=await ctx.core.group_service.get_by_uuid(gid), initiator=ctx.account_id)
 
 @acc_router.get("/groups/remove", dependencies=[Depends(permission("accounts.groups.remove"))])
 async def on_acc_remove_group(ctx: VC, aid: AccountIdField, gid: GroupIdField):
-	await ctx.core.account_service.remove_group(account_id=await ctx.core.account_service.get_by_uuid(aid), group_id=gid, initiator=ctx.account_id)
+	await ctx.core.account_service.remove_group(account_id=await ctx.core.account_service.get_by_uuid(aid), group_id=await ctx.core.group_service.get_by_uuid(gid), initiator=ctx.account_id)
 
 @acc_router.get("/groups", dependencies=[Depends(permission("accounts.groups.read"))])
 async def on_acc_get_groups(ctx: VC, aid: AccountIdField) -> list[GroupB]:

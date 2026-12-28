@@ -45,6 +45,12 @@ class AccountSessionAPView(APView):
 	def can_create(self, request: Request) -> bool:
 		return False
 
+	def can_import(self, request: Request) -> bool:
+		return False
+
+	def can_export(self, request: Request) -> bool:
+		return False
+
 	async def serialize(self, obj: Any, request: Request, include_relationships: bool = True, include_select2: bool = False) -> dict[str, Any]:
 		data = await super().serialize(
             obj,

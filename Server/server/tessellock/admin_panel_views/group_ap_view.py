@@ -33,6 +33,8 @@ class GroupAPView(APView):
 	permission_create: str = "groups.create"
 	permission_edit: str = "groups.update"
 	permission_delete: str = "groups.delete"
+	permission_import: str = "groups.import"
+	permission_export: str = "groups.export"
 	action_permissions: dict[str, str] = {
 		"activate": "groups.active.enable",
 		"deactivate": "groups.active.disable"

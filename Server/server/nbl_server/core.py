@@ -285,7 +285,7 @@ class NetBatLauncherServer:
 		logger.info("Starting the server...")
 		app.state.core = self
 
-		await RegisterTortoise(db_url=self.__db_url, modules={'models': ['tessellock.models', 'tessellock.sadaps', 'nbl_server.models']}, timezone=self.__timezone)
+		await RegisterTortoise(db_url=self.__db_url, modules={'models': ['tessellock.models', 'nbl_server.models']}, timezone=self.__timezone)
 
 		# TODO: Replace with migrations at release
 		#await Tortoise.generate_schemas(safe=True)

@@ -34,7 +34,7 @@ class AccountSessionModel(Model):
 	is_op = fields.BooleanField()
 	token = fields.CharField(max_length=255)
 	dt_created = fields.DatetimeField(db_default=fields.Now())
-	ip_address = fields.CharField(max_length=15)
+	ip_address = fields.CharField(max_length=39)
 	agent = fields.CharField(max_length=128)
 	last_access = fields.DatetimeField(db_default=fields.Now())
 
@@ -85,7 +85,7 @@ class PermissionModel(Model):
 		table=f"{PREFIX_TABLE_NAME}_permission"
 
 	def __admin_repr__(self, request) -> str: return self.name
-	def __admin_select2_repr__(self, request) -> str: return f"<strong>{self.name}</strong>"
+	def __admin_select2_repr__(self, request) -> str: return f"<strong>{escape(self.name)}</strong>"
 
 # M:M
 class GroupPermissionsModel(Model):
@@ -130,3 +130,11 @@ class ChronicleModel(Model):
 
 	class Meta:
 		table=f"{PREFIX_TABLE_NAME}_chronicle"
+
+class SettingsModel(Model):
+	id = fields.IntField(primary_key=True)
+	section = fields.CharField(max_length=128, unique=True, index=True)
+	data = fields.JSONField()
+
+	class Meta:
+		table=f"{PREFIX_TABLE_NAME}_settings"

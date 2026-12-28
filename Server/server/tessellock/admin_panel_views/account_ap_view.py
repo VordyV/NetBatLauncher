@@ -1,6 +1,6 @@
 from starlette_admin.fields import *
 from starlette_admin import action, ActionSelection, row_action
-from starlette_admin.exceptions import FormValidationError
+from starlette_admin.exceptions import FormValidationError, ActionFailed
 from tessellock.services import AccountService
 from tessellock.models import AccountPermissionsModel, AccountModel, AccountGroupsModel, AccountSessionModel
 from tortoise import Model
@@ -57,11 +57,14 @@ class AccountAPView(APView):
 	permission_create: str = "accounts.create"
 	permission_edit: str = "accounts.update"
 	permission_delete: str = "accounts.delete"
+	permission_import: str = "accounts.import"
+	permission_export: str = "accounts.export"
 	action_permissions: dict[str, str] = {
 		"make_operator": "accounts.operator.make",
 		"remove_operator": "accounts.operator.delete",
 		"activate": "accounts.active.enable",
-		"deactivate": "accounts.active.disable"
+		"deactivate": "accounts.active.disable",
+		"change_password": "accounts.changepassword"
 	}
 
 	menu_label = "List accounts"
@@ -74,7 +77,7 @@ class AccountAPView(APView):
 		DateTimeField("dt_created", label="Creation time", read_only=True, exclude_from_edit=True, exclude_from_create=True),
 		DateTimeField("dt_modified", label="Update time", read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
 		DateTimeField("dt_modified_pwdhash", label="Time of last password change", read_only=True, exclude_from_edit=True, exclude_from_create=True),
-		PasswordField("before_password", label="Password", required=False, exclude_from_list=True, exclude_from_detail=True),
+		#PasswordField("before_password", label="Password", required=False, exclude_from_list=True, exclude_from_detail=True),
 		BooleanField("is_op", label="Operator", read_only=True, exclude_from_edit=True, exclude_from_create=True),
 		BooleanField("is_active", label="Active", read_only=True, exclude_from_edit=True),
 		BooleanField("is_pwd", label="Password set", getter=lambda request, obj: bool(obj.pwdhash), read_only=True, exclude_from_edit=True, exclude_from_create=True, exclude_from_list=True),
@@ -83,16 +86,16 @@ class AccountAPView(APView):
 
 	inlines = [PermissionsInline, GroupsInline]
 
-	async def before_create(self, request: Request, data: dict[str, Any], obj: AccountModel):
-		password = data.get("before_password")
-		if password:
-			obj.pwdhash = await AccountService.get_hash_password(password)
+	#async def before_create(self, request: Request, data: dict[str, Any], obj: AccountModel):
+	#	password = data.get("before_password")
+	#	if password:
+	#		obj.pwdhash = await AccountService.get_hash_password(password)
 
-	async def before_edit(self, request: Request, data: dict[str, Any], obj: AccountModel):
-		password = data.get("before_password")
-		if password:
-			obj.pwdhash = await AccountService.get_hash_password(password)
-			obj.dt_modified_pwdhash = datetime.now()
+	#async def before_edit(self, request: Request, data: dict[str, Any], obj: AccountModel):
+	#	password = data.get("before_password")
+	#	if password:
+	#		obj.pwdhash = await AccountService.get_hash_password(password)
+	#		obj.dt_modified_pwdhash = datetime.now()
 
 	async def is_row_action_allowed_for_obj(self, request: Request, name: str, obj: AccountModel) -> bool:
 		is_allowed = await super().is_row_action_allowed_for_obj(request, name, obj)
@@ -121,3 +124,33 @@ class AccountAPView(APView):
 	@row_action(name="deactivate", text="Deactivate")
 	async def btn_deactivate(self, request: Request, pk: Any):
 		await self.core.account_service.disable(account_id=int(pk), initiator=request.state.admin_user.account_uuid)
+
+	@row_action(
+		name="change_password",
+		text="Change password",
+		confirmation="Change the password to a new one?",
+		submit_btn_text="Change",
+		form='''
+        <form>
+            <div class="mb-3 text-start">
+                <label class="form-label">New password</label>
+                <input name="newpassword" class="form-control" placeholder="New password" required></input>
+            </div>
+            <div class="mb-3 text-start">
+                <label class="form-label">Re password</label>
+                <input name="repassword" class="form-control" placeholder="Re password" required></input>
+            </div>
+        </form>
+		'''
+	)
+	async def btn_change_password(self, request: Request, pk: Any):
+		data = await request.form()
+		pwd = (data.get("newpassword") or "").strip()
+		repwd = (data.get("repassword") or "").strip()
+		if not pwd or not repwd:
+			raise ActionFailed("The input fields must not be empty")
+		if pwd != repwd:
+			raise ActionFailed("The entered passwords do not match")
+
+		admin_user = request.state.admin_user
+		await self.core.account_service.set_password(account_id=pk, new_password=pwd, initiator=admin_user.account_id, exclude_session_id=admin_user.session_id)

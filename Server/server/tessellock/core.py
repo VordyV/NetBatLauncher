@@ -1,27 +1,33 @@
 import datetime
 import os.path
 from typing import Callable
-from fastapi import FastAPI, Request, APIRouter
+from fastapi import FastAPI, Request, APIRouter, Depends
 from fastapi.exceptions import HTTPException
+from fastapi.responses import Response
 from .views.auth_view import auth_router
 from .views.account_view import acc_router
 from .views.group_view import gr_router
 from .views.permission_view import perm_router
 from .oauth2_providers import GoogleOAuth2Provider, BaseOAuth2Provider
-from .services import AccountService, AccountSessionService, GroupService, PermissionService, ChronicleService
+from .services import AccountService, AccountSessionService, GroupService, PermissionService, ChronicleService, SettingsService
 from .models import *
 from .service_exceptions import *
+from .view_exceptions import *
 from .multilingual import Multilingual
 from .dictionaries.en import en_phrases
 from .dictionaries.ru import ru_phrases
 from .protection import Protection
-from . import settings
+from .settings import SettingsSection, Settings
 from .admin_panel_views.account_ap_view import AccountAPView
 from .admin_panel_views.account_session_ap_view import AccountSessionAPView
 from .admin_panel_views.group_ap_view import GroupAPView
 from .admin_panel_views.permission_ap_view import PermissionAPView
 from .admin_panel_views.chronicle_ap_view import ChronicleAPView
 from .admin_auth_provider import TessellockAuthProvider
+from .admin_panel_views.sadaps_banlist_ap_view import SadapsBanlistAPView
+from .admin_panel_views.register_ap_view import RegisterAPView
+from .admin_panel_views.dashboard_ap_view import DashboardAPView
+from .admin_panel_views.settings_ap_view import SettingsAPView
 from starlette_admin.contrib.tortoise import Admin
 from starlette_admin.views import DropDown
 from starlette.middleware.sessions import SessionMiddleware
@@ -34,7 +40,7 @@ from pathlib import Path
 from jinja2 import FileSystemLoader
 import os
 import redis.asyncio as redis
-from .sadaps import Sadaps, IpBannedSadapsException
+from .sadaps import Sadaps, IpBannedSadapsException, ProblemsRedisSadapsException
 import logging
 from logging.handlers import QueueHandler, QueueListener
 import sys
@@ -57,16 +63,19 @@ class Tessellock:
 		session_expiration: timedelta = timedelta(days=7),
 		maximum_session_lifetime: timedelta = timedelta(days=30),
 		gc_invalid_session: timedelta = timedelta(minutes=1),
-		gc_invalid_account_permissions: timedelta = timedelta(minutes=1),
-		gc_invalid_account_groups: timedelta = timedelta(minutes=1),
-		gc_invalid_group_permissions: timedelta = timedelta(minutes=1),
-		additional_template_paths: list[FileSystemLoader] | None = None
+		gc_invalid_account_permissions: timedelta = timedelta(minutes=2),
+		gc_invalid_account_groups: timedelta = timedelta(minutes=3),
+		gc_invalid_group_permissions: timedelta = timedelta(minutes=4),
+		gs_expired_bans: timedelta = timedelta(minutes=5),
+		additional_template_paths: list[FileSystemLoader] | None = None,
+		cloudflare_turnstile_site_key: str | None = None,
+		cloudflare_turnstile_secret_key: str | None = None
 	):
 		self.__dev_mode = dev_mode
 		self.__fa_app = fa_app
 		self.__redis = redis
 		current_dir = Path(__file__).resolve().parent
-		self.__admin_panel = Admin(title=admin_panel_title, auth_provider=TessellockAuthProvider(self), secret_key=secret_key, static_dir=os.path.join(current_dir, "resources", "static"), templates_dir=os.path.join(current_dir, "resources", "templates"), additional_loaders=additional_template_paths)
+		self.__admin_panel = Admin(title=admin_panel_title, index_view=DashboardAPView(self, icon = "fa-solid fa-tachograph-digital"), auth_provider=TessellockAuthProvider(self), secret_key=secret_key, static_dir=os.path.join(current_dir, "resources", "static"), templates_dir=os.path.join(current_dir, "resources", "templates"), additional_loaders=additional_template_paths)
 		self.__prefix = prefix
 		self.__timezone = timezone
 		self.__oauth2_providers: dict[str, type[BaseOAuth2Provider]] = {}
@@ -75,22 +84,27 @@ class Tessellock:
 		self.__group_service = GroupService(self)
 		self.__permission_service = PermissionService(self)
 		self.__chronicle_service = ChronicleService(self)
+		self.__settings_service = SettingsService(self)
 		self.__multilingual = Multilingual()
 		self.__protection = Protection()
 		self.__filename_settings = filename_settings
-		self.__settings: settings.Settings = None
+		self.__settings: dict[str, SettingsSection] = {}
+		self.__settings_sections: dict[str, type[SettingsSection]] = {}
 		self.__session_expiration = session_expiration
 		self.__maximum_session_lifetime = maximum_session_lifetime
 		self.__gc_invalid_session = gc_invalid_session
 		self.__gc_invalid_account_permissions = gc_invalid_account_permissions
 		self.__gc_invalid_account_groups = gc_invalid_account_groups
 		self.__gc_invalid_group_permissions = gc_invalid_group_permissions
+		self.__gs_expired_bans = gs_expired_bans
 		self.__zone_info = ZoneInfo(self.__timezone)
 		self.__gc_scheduler = AsyncIOScheduler() # Garbage Collector
 		self.__sadaps = Sadaps(self)
 		self.__logger = logging.getLogger("tessellock")
+		self.__cloudflare_turnstile_site_key = cloudflare_turnstile_site_key
+		self.__cloudflare_turnstile_secret_key = cloudflare_turnstile_secret_key
 
-		self.__router_api = APIRouter(prefix=self.__prefix)
+		self.__router_api = APIRouter(prefix=self.__prefix, dependencies=[Depends(Sadaps.rate_limiter(number_requests=1, time_limit=timedelta(seconds=1), ban_period=timedelta(seconds=15)))])
 
 		self.__router_api.include_router(auth_router)
 		self.__router_api.include_router(acc_router)
@@ -98,10 +112,12 @@ class Tessellock:
 		self.__router_api.include_router(perm_router)
 
 		self.__fa_app.include_router(self.__router_api)
-		self.__fa_app.add_middleware(SessionMiddleware, secret_key=secret_key)
+		self.__fa_app.add_middleware(SessionMiddleware, secret_key=secret_key, https_only=True)
+		self.__fa_app.add_middleware(self.__sadaps.Middleware)
+		self.__fa_app.add_exception_handler(ProblemsRedisSadapsException, self._on_exc_handler_problems_redis_sadaps)
 
 		self.add_exception_handler(AccDuplSException, status_code=400, detail=self.p(1, "An account with this name or email already exists. Please try again with different details"))
-		self.add_exception_handler(LoginFailedSException, status_code=400, detail=self.p(2, "Invalid login or password"))
+		self.add_exception_handler(LoginFailedSException, status_code=404, detail=self.p(2, "Invalid login or password"))
 		self.add_exception_handler(AuthFailedSException, status_code=401, detail=self.p(3, "You do not have access to this action"))
 		self.add_exception_handler(AccDataNotChangedSException, status_code=400, detail=self.p(4, "Account data was not changed"))
 		self.add_exception_handler(PwdIncorrectSException, status_code=400, detail=self.p(5, "Password is incorrect"))
@@ -124,8 +140,9 @@ class Tessellock:
 		self.add_exception_handler(GroupNotEnableSException, status_code=400, detail=self.p(20, "Group is not enabled"))
 		self.add_exception_handler(InvalidId32SException, status_code=400, detail=self.p(21, "Provided id has an incorrect format; a hexadecimal string of size 32 is allowed"))
 		self.add_exception_handler(ServiceException, status_code=400, detail=self.p(22, "Unhandled error"))
-		self.add_exception_handler(IpBannedSadapsException, status_code=400, detail=self.p(23, "Attempt rejected, try again later"))
+		self.add_exception_handler(IpBannedSadapsException, status_code=403, detail=self.p(23, "Attempt rejected, try again later"))
 		self.add_exception_handler(SourceSessionNotFountSException, status_code=400, detail=self.p(24, "Session source not found"))
+		self.add_exception_handler(RegUnavailableVException, status_code=400, detail=self.p(25, "Registration is unavailable"))
 
 		self.__multilingual.add_dict("en", en_phrases)
 		self.__multilingual.add_dict("ru", ru_phrases)
@@ -136,6 +153,8 @@ class Tessellock:
 		self.__protection.register_permission("accounts.create", "Create Accounts", "Allows creating new accounts")
 		self.__protection.register_permission("accounts.update", "Update Accounts", "Allows editing account information")
 		self.__protection.register_permission("accounts.delete", "Delete Accounts", "Allows deleting accounts")
+		self.__protection.register_permission("accounts.import", "Import Accounts", "Allows importing accounts")
+		self.__protection.register_permission("accounts.export", "Export Accounts", "Allows exporting accounts")
 		self.__protection.register_permission("accounts.sessions.read", "Read Account Sessions", "Allows viewing account sessions")
 		self.__protection.register_permission("accounts.sessions.delete", "Delete Account Sessions", "Allows deleting account sessions")
 		self.__protection.register_permission("accounts.changepassword", "Change Account Password", "Allows changing an account's password")
@@ -153,6 +172,8 @@ class Tessellock:
 		self.__protection.register_permission("groups.read", "Read Groups", "Allows viewing group information")
 		self.__protection.register_permission("groups.update", "Update Groups", "Allows editing group information")
 		self.__protection.register_permission("groups.delete", "Delete Groups", "Allows deleting groups")
+		self.__protection.register_permission("groups.import", "Import Groups", "Allows importing groups")
+		self.__protection.register_permission("groups.export", "Export Groups", "Allows exporting groups")
 		self.__protection.register_permission("groups.permissions.read", "Read Group Permissions", "Allows viewing permissions assigned to groups")
 		self.__protection.register_permission("groups.permissions.add", "Assign Permissions to Groups", "Allows assigning permissions to groups")
 		self.__protection.register_permission("groups.permissions.delete", "Remove Group Permissions", "Allows revoking permissions from groups")
@@ -161,6 +182,9 @@ class Tessellock:
 		self.__protection.register_permission("permissions.read", "Read permissions", "Allows viewing permissions")
 		self.__protection.register_permission("admin.access", "Access to admin panel", "Allows login to admin panel")
 		self.__protection.register_permission("chronicle.read", "Read chronicle", "Allows reading chronicle of entire system")
+		self.__protection.register_permission("settings.read", "Read settings", "Allows reading settings")
+
+		self.add_settings_section("general", Settings)
 
 	@property
 	def app(self) -> FastAPI: return self.__fa_app
@@ -199,7 +223,10 @@ class Tessellock:
 	def dev_mode(self) -> bool: return self.__dev_mode
 
 	@property
-	def settings(self) -> settings.Settings: return self.__settings
+	def settings(self) -> dict[str, SettingsSection]: return self.__settings
+
+	@property
+	def settings_service(self) -> SettingsService: return self.__settings_service
 
 	@property
 	def chronicle_service(self) -> ChronicleService: return self.__chronicle_service
@@ -213,25 +240,32 @@ class Tessellock:
 	@property
 	def session_expiration(self) -> timedelta: return self.__session_expiration
 
+	@property
+	def cloudflare_turnstile_site_key(self) -> str | None: return self.__cloudflare_turnstile_site_key
+
+	@property
+	def cloudflare_turnstile_secret_key(self) -> str | None: return self.__cloudflare_turnstile_secret_key
+
 	def now(self) -> datetime.datetime: return datetime.datetime.now(self.__zone_info)
 
 	def datetime(self, value: datetime.datetime): return value.astimezone(tz=self.__zone_info)
 
-	async def load_settings(self):
-		if not os.path.exists(self.__filename_settings):
-			async with aiofiles.open(self.__filename_settings, mode='w') as f:
-				await f.write(settings.Settings().model_dump_json(indent=4))
-			await self.load_settings()
-			return
+	def add_settings_section(self, name: str, model: type[SettingsSection]):
+		if name in self.__settings_sections:
+			raise Exception(f"Settings section '{name}' has already been added")
 
-		async with aiofiles.open(self.__filename_settings, mode='r') as f:
-			row_data = await f.read()
-			self.__settings = settings.Settings.model_validate_json(row_data)
+		self.__settings_sections[name] = model
+
+	async def load_settings(self):
+		for name, model in self.__settings_sections.items():
+			self.__settings[name] = await self.settings_service.load(name, model)
 
 	async def save_settings(self):
-		if not self.__settings: raise Exception("Settings were not loaded, so they cannot be saved")
-		async with aiofiles.open(self.__filename_settings, mode='w') as f:
-			await f.write(self.__settings.model_dump_json(indent=4))
+		if not self.__settings:
+			raise Exception("Settings were not loaded, so they cannot be saved")
+
+		for name, settings in self.__settings.items():
+			await self.settings_service.save(name, settings)
 
 	def ext_lang(self, request: Request):
 		return request.headers.get("Accept-Language")
@@ -246,6 +280,9 @@ class Tessellock:
 			raise HTTPException(status_code=status_code, detail=text)
 
 		self.__fa_app.add_exception_handler(exception, func)
+
+	async def _on_exc_handler_problems_redis_sadaps(self, request: Request, exc: ProblemsRedisSadapsException):
+		return Response(status_code=500)
 
 	async def _on_task_gc_invalid_sessions(self):
 		await self.account_session_service.delete_invalid_sessions()
@@ -266,10 +303,13 @@ class Tessellock:
 		#db_url = "sqlite://:memory:"
 		#if not self.dev_mode: db_url = "sqlite://db.sqlite3"
 
+		self.__admin_panel.add_view(RegisterAPView(self))
 		self.__admin_panel.add_view(DropDown("Accounts", icon="fa-solid fa-user", always_open=False, views=[AccountAPView(self, AccountModel, icon = "fa fa-user"), AccountSessionAPView(self, AccountSessionModel, icon="fa-solid fa-address-book")]))
 		self.__admin_panel.add_view(GroupAPView(self, PermissionGroupModel, icon="fa-solid fa-user-group"))
 		self.__admin_panel.add_view(PermissionAPView(self, PermissionModel, icon="fa-solid fa-unlock"))
 		self.__admin_panel.add_view(ChronicleAPView(self, ChronicleModel, icon="fa-solid fa-floppy-disk"))
+		self.__admin_panel.add_view(SettingsAPView(self, icon="fa-solid fa-floppy-disk"))
+		#self.__admin_panel.add_view(DropDown("SADAPS", icon="fa-solid fa-user-secret", always_open=False, views=[SadapsBanlistAPView(self, SadapsBanlistModel, icon="fa-solid fa-ban")]))
 		self.__admin_panel.mount_to(self.__fa_app)
 		self.__admin_panel.app.state.parent_state = self.__fa_app.state
 

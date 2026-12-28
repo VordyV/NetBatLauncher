@@ -8,7 +8,7 @@ class ViewContext:
 
 	def __init__(self, request: Request):
 		self.request = request
-		self.core: Tessellock = request.app.state.core
+		self.core: Tessellock = request.app.state.tessellock
 		self.p = self.core.p
 		self.account_id: int | None = None
 		self.session_id: int | None = None

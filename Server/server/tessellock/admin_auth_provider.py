@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING: from tessellock import Tessellock
 from starlette_admin.auth import AdminUser, AuthProvider, LoginFailed
 from starlette.requests import Request
+from starlette.responses import Response
 from ipaddress import ip_address
 from dataclasses import dataclass, field
 from .sadaps import IpBannedSadapsException, ProblemsRedisSadapsException
@@ -31,7 +32,8 @@ class TessellockAuthProvider(AuthProvider):
 			token = await self.__core.account_service.authorize(account_id=aid, ip_address=addr, agent=user_agent)
 			request.session["token"] = token
 		except IpBannedSadapsException:
-			raise LoginFailed("Attempt rejected, try again later")
+			return Response(status_code=403)
+			#raise LoginFailed("Attempt rejected, try again later")
 		except ProblemsRedisSadapsException:
 			raise LoginFailed("Login is impossible. Report the problem to the administrator")
 		except Exception:
@@ -62,5 +64,5 @@ class TessellockAuthProvider(AuthProvider):
 			await self.__core.account_session_service.delete(admin_user.session_id, initiator=admin_user.account_uuid)
 		except Exception:
 			return None
-
-		request.session.clear()
+		finally:
+			request.session.clear()
