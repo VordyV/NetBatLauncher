@@ -53,3 +53,6 @@ class Service(ABC):
 		await record.save()
 
 	async def _exists(self, field: str, value: object) -> bool: return await self.model.exists(**{field: value})
+
+	async def _count(self) -> int:
+		return await self.model.filter().count()

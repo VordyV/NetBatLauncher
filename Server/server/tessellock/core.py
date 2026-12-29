@@ -143,6 +143,7 @@ class Tessellock:
 		self.add_exception_handler(IpBannedSadapsException, status_code=403, detail=self.p(23, "Attempt rejected, try again later"))
 		self.add_exception_handler(SourceSessionNotFountSException, status_code=400, detail=self.p(24, "Session source not found"))
 		self.add_exception_handler(RegUnavailableVException, status_code=400, detail=self.p(25, "Registration is unavailable"))
+		## 26 sadaps.py:47
 
 		self.__multilingual.add_dict("en", en_phrases)
 		self.__multilingual.add_dict("ru", ru_phrases)

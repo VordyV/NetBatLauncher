@@ -33,7 +33,7 @@ class RegisterAPView(CustomAPView):
 
 		form = await request.form()
 
-		if not await self._verify_turnstile(token=form.get("cf-turnstile-response"), ip_address=request.client.host):
+		if not await self.core.account_service.verify_turnstile(token=form.get("cf-turnstile-response"), ip_address=request.client.host):
 			return self.templates.TemplateResponse(
 				request=request,
 				name="register.html",
@@ -114,9 +114,3 @@ class RegisterAPView(CustomAPView):
 			},
 			status_code=422 if response.status_code == 422 else 400,
 		)
-
-	async def _verify_turnstile(self, token: str, ip_address: str) -> bool:
-		async with httpx.AsyncClient() as client:
-			response = await client.post("https://challenges.cloudflare.com/turnstile/v0/siteverify", json={"secret": self.core.cloudflare_turnstile_secret_key, "response": token, "remoteip": ip_address})
-			result = response.json()
-			return result.get("success", False)

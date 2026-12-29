@@ -38,6 +38,8 @@ def permission(code: str):
 
 	return func
 
+def get_host(request: Request):
+	pass
 
 # unchecked view context
 UVC = Annotated[ViewContext, Depends(uvctx)]

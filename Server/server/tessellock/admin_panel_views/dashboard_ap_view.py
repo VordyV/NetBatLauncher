@@ -19,4 +19,13 @@ class DashboardAPView(CustomAPView):
 	async def index(self, request: Request) -> Response:
 		requests_per_minute = await self.core.sadaps.get_requests_per_minute()
 		requests_over_last_hour = await self.core.sadaps.get_requests_over_last_hour()
-		return self.templates.TemplateResponse(request=request, name="dashboard.html", context={"requests_per_minute": requests_per_minute, "requests_over_last_hour": requests_over_last_hour})
+		accounts = await self.core.account_service._count()
+		sessions = await self.core.account_session_service._count()
+		online = await self.core.account_session_service.online()
+		return self.templates.TemplateResponse(request=request, name="dashboard.html", context={
+			"requests_per_minute": requests_per_minute,
+			"requests_over_last_hour": requests_over_last_hour,
+			"accounts": accounts,
+			"sessions": sessions,
+			"online": online
+		})

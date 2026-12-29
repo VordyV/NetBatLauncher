@@ -6,12 +6,15 @@ from tessellock.schemes import *
 from tessellock.sadaps import Sadaps
 from datetime import timedelta
 from tessellock.view_exceptions import RegUnavailableVException
+from tessellock.view_exceptions import InvalidCfTurnstileVException
+
 
 auth_router = APIRouter(prefix="/auth")
 
 @auth_router.post("/register", dependencies=[])
 async def on_auth_register(ctx: UVC, data: RegisterRequest):
 	if not ctx.core.settings.get("general").REGISTER_ACTIVITY: raise RegUnavailableVException()
+	if ctx.core.cloudflare_turnstile_site_key and not await ctx.core.account_service.verify_turnstile(token=data.cf_turnstile, ip_address=ctx.request.client.host): raise InvalidCfTurnstileVException()
 	await ctx.core.account_service.create(name=data.name, email=data.email, password=data.password, is_operator=False)
 
 @auth_router.post("/login", dependencies=[])

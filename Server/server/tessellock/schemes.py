@@ -10,11 +10,13 @@ DescriptionField = Annotated[str, Field(max_length=128)]
 GroupIdField = Annotated[str, Field(max_length=16, min_length=16, pattern=r"^[\x20-\x7E]*$")]
 PermCodeField = Annotated[str, Field(max_length=128, pattern=r"^[\x20-\x7E]*$")]
 PermNameField = Annotated[str, Field(min_length=2, max_length=128)]
+CfTurnstile = Annotated[str, Field(min_length=1, max_length=2048, pattern=r"^[a-zA-Z0-9_.]+$")]
 
 class RegisterRequest(BaseModel):
 	name: NameField
 	email: EmailStr
 	password: PasswordField
+	cf_turnstile: CfTurnstile
 
 class LoginRequest(BaseModel):
 	name_or_email: NameOrEmailField

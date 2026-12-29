@@ -1,4 +1,26 @@
 en_phrases = {
 	1: "An account with this name or email already exists. Please try again with different details",
-	2: "Account data was not changed"
+	2: "Invalid login or password",
+	3: "You do not have access to this action",
+	4: "Data was not changed",
+	5: "Password is incorrect",
+	6: "The requested account or group operation could not be completed",
+	7: "The account's membership in this group cannot be changed in its current state",
+	10: "Permission not found",
+	11: "Account already has this permission",
+	12: "Account does not have this permission",
+	13: "Group already has this permission",
+	14: "Group does not have this permission",
+	15: "Account is already an operator",
+	16: "Account is not an operator",
+	17: "Account is already enabled",
+	18: "Account is not enabled",
+	19: "Group is already enabled",
+	20: "Group is not enabled",
+	21: "The provided ID has an incorrect format. A 32-character hexadecimal string is required",
+	22: "An unexpected error occurred",
+	23: "The request was rejected. Please try again later",
+	24: "Session source not found",
+	25: "Registration is unavailable",
+	26: "Too many requests are coming from you. Try again later"
 }

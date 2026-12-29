@@ -19,6 +19,7 @@ from tortoise import fields
 import httpx
 import pydantic
 from .settings import SettingsSection
+from tortoise.expressions import RawSQL
 
 
 class AccountSessionService(Service):
@@ -98,7 +99,7 @@ class AccountSessionService(Service):
 	async def delete_invalid_sessions(self):
 		now = self.core.now()
 		await AccountSessionModel.filter(Q(dt_created__lte = now - self.core.maximum_session_lifetime) | Q(last_access__lte = now - self.core.session_expiration)).delete()
-		self.core.logger.debug(f"Expired account session cleanup completed: checked_at={now}, maximum_lifetime={self.core.maximum_session_lifetime}, inactivity_timeout={self.core.session_expiration}")
+		self.core.logger.debug(f"Expired account session cleanup completed: maximum_lifetime={self.core.maximum_session_lifetime}, inactivity_timeout={self.core.session_expiration}")
 
 	def __empty_null(self, text: str, default: str) -> str:
 		if not text: return default
@@ -170,6 +171,15 @@ class AccountSessionService(Service):
 			isp=source.isp,
 			asn=source.asn
 		)
+
+	async def online(self) -> int:
+		num = 0
+		now = self.core.now()
+		for last_access in await self.model.filter().all().values_list("last_access", flat=True):
+			if now - last_access <= timedelta(minutes=3): num += 1
+
+		return num
+
 
 class AccountService(Service):
 
@@ -499,12 +509,12 @@ class AccountService(Service):
 	async def delete_invalid_account_permissions(self):
 		now = self.core.now()
 		await AccountPermissionsModel.filter(dt_expiration__lte=now).delete()
-		self.core.logger.debug(f"Expired direct account permission cleanup completed: checked_at={now}, expiration_condition=dt_expiration_lte_checked_at")
+		self.core.logger.debug(f"Expired direct account permission cleanup completed")
 
 	async def delete_invalid_account_groups(self):
 		now = self.core.now()
 		await AccountGroupsModel.filter(dt_expiration__lte=now).delete()
-		self.core.logger.debug(f"Expired account-group membership cleanup completed: checked_at={now}, expiration_condition=dt_expiration_lte_checked_at")
+		self.core.logger.debug(f"Expired account-group membership cleanup completed")
 
 	async def set_password(self, account_id: int, new_password: str, initiator: str | int, exclude_session_id: int | None = None):
 		if account_id == 0: return
@@ -516,6 +526,16 @@ class AccountService(Service):
 		await self.core.account_session_service.delete_all(account_id=account_id, exclude_session_id=exclude_session_id)
 		self.core.chronicle_service.add(ChangePwdAccChronicleType(account_id=acc.uuid.hex, initiator=initiator))
 		self.core.logger.info(f"Account password changed and previous sessions revoked: account_uuid={acc.uuid.hex}, excluded_session_id={exclude_session_id}, initiator={initiator}")
+
+	async def verify_turnstile(self, token: str, ip_address: str) -> bool:
+		async with httpx.AsyncClient() as client:
+			try:
+				response = await client.post("https://challenges.cloudflare.com/turnstile/v0/siteverify", json={"secret": self.core.cloudflare_turnstile_secret_key, "response": token, "remoteip": ip_address})
+			except Exception as e:
+				raise
+			result = response.json()
+			return result.get("success", False)
+
 
 class GroupService(Service):
 
@@ -681,7 +701,7 @@ class GroupService(Service):
 	async def delete_invalid_group_permissions(self):
 		now = self.core.now()
 		await GroupPermissionsModel.filter(dt_expiration__lte=now).delete()
-		self.core.logger.debug(f"Expired group permission cleanup completed: checked_at={now}, expiration_condition=dt_expiration_lte_checked_at")
+		self.core.logger.debug(f"Expired group permission cleanup completed")
 
 	async def revoke_all_links(self, group_id: int):
 		await AccountGroupsModel.filter(group_id=group_id).delete()
