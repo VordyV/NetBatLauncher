@@ -1,0 +1,10 @@
+{% extends "@starlette-admin/login.html" %}
+
+{% block login_form_footer %}
+    {{ super() }}
+    {% if request.state._register %}
+    <div class="text-center mt-3">
+        <a href="/admin/register">Sign up</a>
+    </div>
+    {% endif %}
+{% endblock %}
