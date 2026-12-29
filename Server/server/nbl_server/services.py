@@ -27,6 +27,7 @@ from .service_exceptions import (
 	ModelIdentAmbiguousSException,
 )
 from .storage_task_status import StorageTaskStatus
+from loguru import logger
 
 
 def _now() -> datetime:
@@ -191,21 +192,31 @@ class GameClientService(ModelService[GameClientModel]):
 			master_server_enctypex_key=master_server_enctypex_key,
 			file_manifest_id=file_manifest_id,
 		)
+		logger.debug(
+			"Game client created: game_ident={}, client_ident={}, name={}, reference={}, file_manifest_id={}",
+			game_ident, ident, name, reference, file_manifest_id,
+		)
 		return await self.set_reference(game_ident, ident) if reference else client
 
 	async def update_for_game(self, game_ident: str, client_ident: str, **values: Any) -> GameClientModel:
 		client = await self.get_by_game_ident(game_ident, client_ident)
-		return await self.update_by_id(client.id, **values)
+		updated = await self.update_by_id(client.id, **values)
+		logger.debug("Game client updated: game_ident={}, client_ident={}, updated_fields={}", game_ident, client_ident, sorted(values))
+		return updated
 
 	async def delete_for_game(self, game_ident: str, client_ident: str) -> bool:
 		client = await self.get_by_game_ident(game_ident, client_ident)
-		return await self.delete_by_id(client.id)
+		deleted = await self.delete_by_id(client.id)
+		logger.debug("Game client deleted: game_ident={}, client_ident={}, deleted={}", game_ident, client_ident, deleted)
+		return deleted
 
 	async def set_reference(self, game_ident: str, client_ident: str, reference: bool = True) -> GameClientModel:
 		client = await self.get_by_game_ident(game_ident, client_ident)
 		if reference:
 			await GameClientModel.filter(game_id=client.game_id).update(reference=False)
-		return await self.update_by_id(client.id, reference=reference)
+		updated = await self.update_by_id(client.id, reference=reference)
+		logger.info("Game client reference status changed: game_ident={}, client_ident={}, reference={}", game_ident, client_ident, reference)
+		return updated
 
 	async def get_page(self, limit: int | None, offset: int = 0, game_ident: str | None = None) -> tuple[GameClients, int]:
 		if game_ident is None:
@@ -275,21 +286,28 @@ class GameModService(ModelService[GameModModel]):
 			default=False,
 			file_manifest_id=file_manifest_id,
 		)
+		logger.debug("Game mod created: game_ident={}, mod_ident={}, name={}, version={}, default={}, file_manifest_id={}", game_ident, ident, name, version, default, file_manifest_id)
 		return await self.set_default(game_ident, ident) if default else mod
 
 	async def update_for_game(self, game_ident: str, mod_ident: str, **values: Any) -> GameModModel:
 		mod = await self.get_by_game_ident(game_ident, mod_ident)
-		return await self.update_by_id(mod.id, **values)
+		updated = await self.update_by_id(mod.id, **values)
+		logger.debug("Game mod updated: game_ident={}, mod_ident={}, updated_fields={}", game_ident, mod_ident, sorted(values))
+		return updated
 
 	async def delete_for_game(self, game_ident: str, mod_ident: str) -> bool:
 		mod = await self.get_by_game_ident(game_ident, mod_ident)
-		return await self.delete_by_id(mod.id)
+		deleted = await self.delete_by_id(mod.id)
+		logger.debug("Game mod deleted: game_ident={}, mod_ident={}, deleted={}", game_ident, mod_ident, deleted)
+		return deleted
 
 	async def set_default(self, game_ident: str, mod_ident: str, default: bool = True) -> GameModModel:
 		mod = await self.get_by_game_ident(game_ident, mod_ident)
 		if default:
 			await GameModModel.filter(game_id=mod.game_id).update(default=False)
-		return await self.update_by_id(mod.id, default=default)
+		updated = await self.update_by_id(mod.id, default=default)
+		logger.info("Game mod default status changed: game_ident={}, mod_ident={}, default={}", game_ident, mod_ident, default)
+		return updated
 
 	async def get_page(self, game_ident: str, limit: int | None, offset: int = 0) -> tuple[GameMods, int]:
 		game = await self.core.game_service.get_by_ident(game_ident)
@@ -343,6 +361,7 @@ class GameServerService(ModelService[GameServerModel]):
 	async def create_for_client(self, game_ident: str, client_ident: str, address: str, query_port: int, name: str) -> GameServerModel:
 		client = await self.core.game_client_service.get_by_game_ident(game_ident, client_ident)
 		if await GameServerModel.filter(client_id=client.id, address=address, query_port=query_port).exists():
+			logger.warning("Game server creation rejected: game_ident={}, client_ident={}, address={}, query_port={}, reason=already_exists", game_ident, client_ident, address, query_port)
 			raise GameServerAddressPortDuplSException(
 				f"Game server '{address}:{query_port}' already exists for client '{client_ident}'"
 			)
@@ -353,15 +372,20 @@ class GameServerService(ModelService[GameServerModel]):
 			query_port=query_port,
 			name=name,
 		)
+		logger.debug("Game server created: game_ident={}, client_ident={}, address={}, query_port={}, name={}", game_ident, client_ident, address, query_port, name)
 		return server
 
 	async def update_for_client(self, game_ident: str, client_ident: str, server_ident: str, **values: Any) -> GameServerModel:
 		server = await self.get_by_client_ident(game_ident, client_ident, server_ident)
-		return await self.update_by_id(server.id, **values)
+		updated = await self.update_by_id(server.id, **values)
+		logger.debug("Game server updated: game_ident={}, client_ident={}, server_ident={}, updated_fields={}", game_ident, client_ident, server_ident, sorted(values))
+		return updated
 
 	async def delete_for_client(self, game_ident: str, client_ident: str, server_ident: str) -> bool:
 		server = await self.get_by_client_ident(game_ident, client_ident, server_ident)
-		return await self.delete_by_id(server.id)
+		deleted = await self.delete_by_id(server.id)
+		logger.debug("Game server deleted: game_ident={}, client_ident={}, server_ident={}, deleted={}", game_ident, client_ident, server_ident, deleted)
+		return deleted
 
 
 class FileManifestService(ModelService[FileManifestModel]):
@@ -433,13 +457,16 @@ class ManifestDownloadSessionService(ModelService[ManifestFileDownloadSession]):
 			completed=False,
 			possible_vpn=possible_vpn,
 		)
+		logger.debug("Manifest download session created: session_id={}, manifest_id={}, client_id={}, client_version={}, user_os={}, possible_vpn={}", session.ident.hex, manifest_id, client_id, client_version, user_os, possible_vpn)
 		return session.ident.hex
 
 	async def complete(self, ident: str) -> bool:
 		session = await self.get_optional_by_uuid(ident)
 		if not session or session.completed:
+			logger.debug("Manifest download session completion skipped: session_id={}, reason={}", ident, "not_found" if not session else "already_completed")
 			return False
 		await self.update_by_id(session.id, completed=True, completed_on=_now())
+		logger.debug("Manifest download session completed: session_id={}, manifest_id={}", ident, session.manifest_id)
 		return True
 
 
@@ -472,12 +499,17 @@ class GameDisclaimerService(ModelService[GameMLTextModel]):
 		if translation:
 			translation.text = text
 			await translation.save()
+			logger.debug("Game disclaimer translation updated: game_ident={}, language={}, text_length={}", game_ident, langcode, len(text))
 			return translation
-		return await GameMLTextModel.create(game_id=game.id, lang_code=langcode, text=text)
+		translation = await GameMLTextModel.create(game_id=game.id, lang_code=langcode, text=text)
+		logger.debug("Game disclaimer translation created: game_ident={}, language={}, text_length={}", game_ident, langcode, len(text))
+		return translation
 
 	async def delete_text(self, game_ident: str, langcode: Language) -> bool:
 		game = await self.core.game_service.get_by_ident(game_ident)
-		return bool(await GameMLTextModel.filter(game_id=game.id, lang_code=langcode).delete())
+		deleted = bool(await GameMLTextModel.filter(game_id=game.id, lang_code=langcode).delete())
+		logger.debug("Game disclaimer translation deleted: game_ident={}, language={}, deleted={}", game_ident, langcode, deleted)
+		return deleted
 
 
 class NewsService(ModelService[NewsModel]):
@@ -525,12 +557,17 @@ class NewsService(ModelService[NewsModel]):
 			translation.title = title
 			translation.text = text
 			await translation.save()
+			logger.debug("News translation updated: news_id={}, language={}, title_length={}, text_length={}", news.ident.hex, langcode, len(title), len(text))
 			return translation
-		return await NewsMLTextModel.create(news_id=news.id, lang_code=langcode, title=title, text=text)
+		translation = await NewsMLTextModel.create(news_id=news.id, lang_code=langcode, title=title, text=text)
+		logger.debug("News translation created: news_id={}, language={}, title_length={}, text_length={}", news.ident.hex, langcode, len(title), len(text))
+		return translation
 
 	async def delete_translation(self, news_ident: str | UUID, langcode: Language) -> bool:
 		news = await self.get_by_uuid(news_ident)
-		return bool(await NewsMLTextModel.filter(news_id=news.id, lang_code=langcode).delete())
+		deleted = bool(await NewsMLTextModel.filter(news_id=news.id, lang_code=langcode).delete())
+		logger.debug("News translation deleted: news_id={}, language={}, deleted={}", news.ident.hex, langcode, deleted)
+		return deleted
 
 
 class GameMapService(ModelService[GameMapModel]):
@@ -597,15 +634,20 @@ class GameMapService(ModelService[GameMapModel]):
 			tags=tags or [],
 			file_manifest_id=file_manifest_id,
 		)
+		logger.debug("Game map created: game_ident={}, mod_ident={}, map_ident={}, name={}, version={}, default={}, file_manifest_id={}", game_ident, mod_ident, ident, name, version, default, file_manifest_id)
 		return await self.set_default(game_ident, mod_ident, ident) if default else game_map
 
 	async def update_by_path(self, game_ident: str, mod_ident: str, map_ident: str, **values: Any) -> GameMapModel:
 		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
-		return await self.update_by_id(game_map.id, **values)
+		updated = await self.update_by_id(game_map.id, **values)
+		logger.debug("Game map updated: game_ident={}, mod_ident={}, map_ident={}, updated_fields={}", game_ident, mod_ident, map_ident, sorted(values))
+		return updated
 
 	async def delete_by_path(self, game_ident: str, mod_ident: str, map_ident: str) -> bool:
 		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
-		return await self.delete_by_id(game_map.id)
+		deleted = await self.delete_by_id(game_map.id)
+		logger.debug("Game map deleted: game_ident={}, mod_ident={}, map_ident={}, deleted={}", game_ident, mod_ident, map_ident, deleted)
+		return deleted
 
 	async def get_description(self, game_ident: str, mod_ident: str, map_ident: str, langcode: Language = Language.en) -> str | None:
 		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
@@ -616,7 +658,9 @@ class GameMapService(ModelService[GameMapModel]):
 		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
 		if default:
 			await GameMapModel.filter(game_mod_id=game_map.game_mod_id).update(default=False)
-		return await self.update_by_id(game_map.id, default=default)
+		updated = await self.update_by_id(game_map.id, default=default)
+		logger.info("Game map default status changed: game_ident={}, mod_ident={}, map_ident={}, default={}", game_ident, mod_ident, map_ident, default)
+		return updated
 
 	async def set_description(self, game_ident: str, mod_ident: str, map_ident: str,
 		langcode: Language, text: str) -> MapDescriptionMLTextModel:
@@ -625,12 +669,17 @@ class GameMapService(ModelService[GameMapModel]):
 		if translation:
 			translation.text = text
 			await translation.save()
+			logger.debug("Game map description updated: game_ident={}, mod_ident={}, map_ident={}, language={}, text_length={}", game_ident, mod_ident, map_ident, langcode, len(text))
 			return translation
-		return await MapDescriptionMLTextModel.create(map_id=game_map.id, lang_code=langcode, text=text)
+		translation = await MapDescriptionMLTextModel.create(map_id=game_map.id, lang_code=langcode, text=text)
+		logger.debug("Game map description created: game_ident={}, mod_ident={}, map_ident={}, language={}, text_length={}", game_ident, mod_ident, map_ident, langcode, len(text))
+		return translation
 
 	async def delete_description(self, game_ident: str, mod_ident: str, map_ident: str, langcode: Language) -> bool:
 		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
-		return bool(await MapDescriptionMLTextModel.filter(map_id=game_map.id, lang_code=langcode).delete())
+		deleted = bool(await MapDescriptionMLTextModel.filter(map_id=game_map.id, lang_code=langcode).delete())
+		logger.debug("Game map description deleted: game_ident={}, mod_ident={}, map_ident={}, language={}, deleted={}", game_ident, mod_ident, map_ident, langcode, deleted)
+		return deleted
 
 	async def get_page(self, game_ident: str, mod_ident: str, limit: int | None,
 		offset: int = 0, default_only: bool = False) -> tuple[GameMapsInfo, int]:
@@ -699,13 +748,19 @@ class GameMapModeSizeService(ModelService[GameMapModeSizeModel]):
 		game_map = await self.core.game_map_service.get_by_path(game_ident, mod_ident, map_ident)
 		item = await self._find_one(game_map_id=game_map.id, mode=mode, size=size)
 		if item:
-			return await self.update_by_id(item.id, preview=preview)
-		return await self.create(game_map_id=game_map.id, mode=mode, size=size, preview=preview)
+			updated = await self.update_by_id(item.id, preview=preview)
+			logger.debug("Game map size updated: game_ident={}, mod_ident={}, map_ident={}, mode={}, size={}", game_ident, mod_ident, map_ident, mode, size)
+			return updated
+		created = await self.create(game_map_id=game_map.id, mode=mode, size=size, preview=preview)
+		logger.debug("Game map size created: game_ident={}, mod_ident={}, map_ident={}, mode={}, size={}", game_ident, mod_ident, map_ident, mode, size)
+		return created
 
 	async def delete_size(self, game_ident: str, mod_ident: str, map_ident: str, mode: str, size: int) -> bool:
 		game_map = await self.core.game_map_service.get_by_path(game_ident, mod_ident, map_ident)
 		item = await self._find_one(game_map_id=game_map.id, mode=mode, size=size)
-		return await self.delete_by_id(item.id) if item else False
+		deleted = await self.delete_by_id(item.id) if item else False
+		logger.debug("Game map size deletion completed: game_ident={}, mod_ident={}, map_ident={}, mode={}, size={}, deleted={}", game_ident, mod_ident, map_ident, mode, size, deleted)
+		return deleted
 
 
 class PermanentNotificationService(ModelService[PermanentNotificationModel]):
@@ -718,12 +773,17 @@ class PermanentNotificationService(ModelService[PermanentNotificationModel]):
 		if translation:
 			translation.text = text
 			await translation.save()
+			logger.debug("Permanent notification translation updated: notification_id={}, language={}, text_length={}", notification_id, langcode, len(text))
 			return translation
-		return await PermanentNotificationMLTextModel.create(notification_id=notification_id, lang_code=langcode, text=text)
+		translation = await PermanentNotificationMLTextModel.create(notification_id=notification_id, lang_code=langcode, text=text)
+		logger.debug("Permanent notification translation created: notification_id={}, language={}, text_length={}", notification_id, langcode, len(text))
+		return translation
 
 	async def delete_translation(self, notification_id: int, langcode: Language) -> bool:
 		await self.get_by_id(notification_id)
-		return bool(await PermanentNotificationMLTextModel.filter(notification_id=notification_id, lang_code=langcode).delete())
+		deleted = bool(await PermanentNotificationMLTextModel.filter(notification_id=notification_id, lang_code=langcode).delete())
+		logger.debug("Permanent notification translation deleted: notification_id={}, language={}, deleted={}", notification_id, langcode, deleted)
+		return deleted
 
 	async def get_all(self, langcode: Language = Language.en) -> list[PermanentNotificationResponse]:
 		translations = await PermanentNotificationMLTextModel.filter(
