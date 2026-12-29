@@ -1,5 +1,6 @@
 from dotenv import load_dotenv
 load_dotenv()
+import tessellock
 from nbl_server import NetBatLauncherServer, __version__
 import uvicorn
 import os
@@ -12,7 +13,29 @@ import asyncio
 import sys
 from loguru import logger
 import multiprocessing
+import logging
+import inspect
 
+class InterceptHandler(logging.Handler):
+
+	def emit(self, record: logging.LogRecord):
+		try:
+			level = logger.level(record.levelname).name
+		except ValueError:
+			level = record.levelno
+
+		frame, depth = inspect.currentframe(), 0
+
+		while frame:
+			filename = frame.f_code.co_filename
+
+			if depth > 0 and filename != logging.__file__:
+				break
+
+			frame = frame.f_back
+			depth += 1
+
+		logger.opt(depth=depth,exception=record.exc_info).log(level, record.getMessage())
 
 async def _migrate(fake: bool, appmig: bool):
 	cfg = {
@@ -73,6 +96,12 @@ if __name__ == "__main__":
 	logger.remove()
 	logger.add(sys.stdout, colorize=True, format="[{time:HH:mm:ss}] <level>{level}</level>: {message}", level="INFO", enqueue=True, filter=lambda record: record["level"].name in ["DEBUG", "INFO", "ERROR"])
 	logger.add("logs/{time:DD-MM-YYYY}.log", format="{time:HH:mm:ss}: {level}: {message}", rotation="00:00", level="TRACE", enqueue=True)
+
+	tessellock_logger = logging.getLogger("tessellock")
+	tessellock_logger.handlers.clear()
+	tessellock_logger.addHandler(InterceptHandler())
+	tessellock_logger.setLevel(logging.DEBUG)
+	tessellock_logger.propagate = False
 
 	parser = argparse.ArgumentParser()
 	parser.add_argument('--mig', action="store_true", help='Execute DB migration in case of changes')
