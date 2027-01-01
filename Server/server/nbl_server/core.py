@@ -25,6 +25,7 @@ from opengsq.protocols.battlefield2 import Battlefield2
 from fastapi.responses import Response
 from .server_status import ServerStatus
 from .resumable_uploads import ResumableUploadManager, register_resumable_upload_routes
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from loguru import logger
 import redis.asyncio as redis
 import os
@@ -68,6 +69,7 @@ class NetBatLauncherServer:
 		self.__tsl.OP_PASSWORD = os.getenv("OP_PASSWORD", None)
 		self.__tsl.app.include_router(router)
 
+		self.__app.add_middleware(TrustedHostMiddleware, allowed_hosts=[*os.getenv("ALLOWED_HOSTS", "127.0.0.1").replace(" ", "").split(",")])
 		self.__app.add_exception_handler(ServiceException, self._service_exception_handler)
 		self.__app.add_exception_handler(Exception, self._on_handler_exc)
 		self.__app.add_exception_handler(404, self._on_handler_exc_404)
