@@ -116,7 +116,7 @@ if __name__ == "__main__":
 		logger.info(f"Net Bat Launcher server API - v{__version__}")
 
 		host = os.getenv("NBL_SERV_ADDR", "0.0.0.0")
-		port = int(os.getenv("NBL_SERV_PORT", "5000"))
+		port = int(os.getenv("NBL_SERV_PORT", "8000"))
 
 		logger.info(f"Host: {host}:{port}")
 
