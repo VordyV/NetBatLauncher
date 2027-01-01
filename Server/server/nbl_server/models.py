@@ -10,7 +10,7 @@ _PREFIX_MODEL = "nbl"
 
 class MultiLangText(Model):
 	id = fields.IntField(primary_key=True)
-	lang_code = fields.CharEnumField(Language, unique=True)
+	lang_code = fields.CharEnumField(Language)
 	text = fields.TextField()
 
 	class Meta:
