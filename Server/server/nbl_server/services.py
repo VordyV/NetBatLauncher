@@ -6,6 +6,22 @@ from zoneinfo import ZoneInfo
 import os
 import uuid
 from .language import Language
+from .chronicle_types import (
+    CreateGameClientChronicleType, UpdateGameClientChronicleType,
+    DeleteGameClientChronicleType, SetGameClientReferenceChronicleType,
+    CreateGameModChronicleType, UpdateGameModChronicleType,
+    DeleteGameModChronicleType, SetGameModDefaultChronicleType,
+    CreateGameServerChronicleType, UpdateGameServerChronicleType,
+    DeleteGameServerChronicleType, CreateManifestDownloadSessionChronicleType,
+    CompleteManifestDownloadSessionChronicleType, SetGameDisclaimerChronicleType,
+    DeleteGameDisclaimerChronicleType, SetNewsTranslationChronicleType,
+    DeleteNewsTranslationChronicleType, CreateGameMapChronicleType,
+    UpdateGameMapChronicleType, DeleteGameMapChronicleType,
+    SetGameMapDefaultChronicleType, SetGameMapDescriptionChronicleType,
+    DeleteGameMapDescriptionChronicleType, SetGameMapModeSizeChronicleType,
+    DeleteGameMapModeSizeChronicleType, SetPermanentNotificationTranslationChronicleType,
+    DeletePermanentNotificationTranslationChronicleType,
+)
 from .models import (
 	FileManifestModel, FileModel, GameClientModel, GameMapModeSizeModel,
 	GameMapModel, GameMLTextModel, GameModModel, GameModel, GameServerModel,
@@ -196,18 +212,36 @@ class GameClientService(ModelService[GameClientModel]):
 			"Game client created: game_ident={}, client_ident={}, name={}, reference={}, file_manifest_id={}",
 			game_ident, ident, name, reference, file_manifest_id,
 		)
+		self.core.tsl.chronicle_service.add(CreateGameClientChronicleType(
+			game_ident=game_ident, client_ident=ident, name=name, short_name=short_name,
+			reference=client.reference, master_server_address=master_server_address,
+			master_server_enctypex_key_set=master_server_enctypex_key is not None,
+			file_manifest_id=file_manifest_id, initiator="SYSTEM",
+		))
 		return await self.set_reference(game_ident, ident) if reference else client
 
 	async def update_for_game(self, game_ident: str, client_ident: str, **values: Any) -> GameClientModel:
 		client = await self.get_by_game_ident(game_ident, client_ident)
 		updated = await self.update_by_id(client.id, **values)
 		logger.debug("Game client updated: game_ident={}, client_ident={}, updated_fields={}", game_ident, client_ident, sorted(values))
+		self.core.tsl.chronicle_service.add(UpdateGameClientChronicleType(
+			game_ident=game_ident, client_ident=client_ident,
+			new_name=values.get("name"), new_short_name=values.get("short_name"),
+			new_master_server_address=values.get("master_server_address"),
+			master_server_enctypex_key_changed=(values["master_server_enctypex_key"] != client.master_server_enctypex_key) if "master_server_enctypex_key" in values else None,
+			new_reference=values.get("reference"), new_file_manifest_id=values.get("file_manifest_id"),
+			initiator="SYSTEM",
+		))
 		return updated
 
 	async def delete_for_game(self, game_ident: str, client_ident: str) -> bool:
 		client = await self.get_by_game_ident(game_ident, client_ident)
 		deleted = await self.delete_by_id(client.id)
 		logger.debug("Game client deleted: game_ident={}, client_ident={}, deleted={}", game_ident, client_ident, deleted)
+		if deleted:
+			self.core.tsl.chronicle_service.add(DeleteGameClientChronicleType(
+				game_ident=game_ident, client_ident=client_ident, initiator="SYSTEM",
+			))
 		return deleted
 
 	async def set_reference(self, game_ident: str, client_ident: str, reference: bool = True) -> GameClientModel:
@@ -216,6 +250,9 @@ class GameClientService(ModelService[GameClientModel]):
 			await GameClientModel.filter(game_id=client.game_id).update(reference=False)
 		updated = await self.update_by_id(client.id, reference=reference)
 		logger.info("Game client reference status changed: game_ident={}, client_ident={}, reference={}", game_ident, client_ident, reference)
+		self.core.tsl.chronicle_service.add(SetGameClientReferenceChronicleType(
+			game_ident=game_ident, client_ident=client_ident, reference=reference, initiator="SYSTEM",
+		))
 		return updated
 
 	async def get_page(self, limit: int | None, offset: int = 0, game_ident: str | None = None) -> tuple[GameClients, int]:
@@ -287,18 +324,34 @@ class GameModService(ModelService[GameModModel]):
 			file_manifest_id=file_manifest_id,
 		)
 		logger.debug("Game mod created: game_ident={}, mod_ident={}, name={}, version={}, default={}, file_manifest_id={}", game_ident, ident, name, version, default, file_manifest_id)
+		self.core.tsl.chronicle_service.add(CreateGameModChronicleType(
+			game_ident=game_ident, mod_ident=ident, name=name, version=version,
+			developer=developer, default=mod.default, file_manifest_id=file_manifest_id,
+			initiator="SYSTEM",
+		))
 		return await self.set_default(game_ident, ident) if default else mod
 
 	async def update_for_game(self, game_ident: str, mod_ident: str, **values: Any) -> GameModModel:
 		mod = await self.get_by_game_ident(game_ident, mod_ident)
 		updated = await self.update_by_id(mod.id, **values)
 		logger.debug("Game mod updated: game_ident={}, mod_ident={}, updated_fields={}", game_ident, mod_ident, sorted(values))
+		self.core.tsl.chronicle_service.add(UpdateGameModChronicleType(
+			game_ident=game_ident, mod_ident=mod_ident,
+			new_ident=values.get("ident"), new_name=values.get("name"),
+			new_version=values.get("version"), new_developer=values.get("developer"),
+			new_default=values.get("default"), new_file_manifest_id=values.get("file_manifest_id"),
+			initiator="SYSTEM",
+		))
 		return updated
 
 	async def delete_for_game(self, game_ident: str, mod_ident: str) -> bool:
 		mod = await self.get_by_game_ident(game_ident, mod_ident)
 		deleted = await self.delete_by_id(mod.id)
 		logger.debug("Game mod deleted: game_ident={}, mod_ident={}, deleted={}", game_ident, mod_ident, deleted)
+		if deleted:
+			self.core.tsl.chronicle_service.add(DeleteGameModChronicleType(
+				game_ident=game_ident, mod_ident=mod_ident, initiator="SYSTEM",
+			))
 		return deleted
 
 	async def set_default(self, game_ident: str, mod_ident: str, default: bool = True) -> GameModModel:
@@ -307,6 +360,9 @@ class GameModService(ModelService[GameModModel]):
 			await GameModModel.filter(game_id=mod.game_id).update(default=False)
 		updated = await self.update_by_id(mod.id, default=default)
 		logger.info("Game mod default status changed: game_ident={}, mod_ident={}, default={}", game_ident, mod_ident, default)
+		self.core.tsl.chronicle_service.add(SetGameModDefaultChronicleType(
+			game_ident=game_ident, mod_ident=mod_ident, default=default, initiator="SYSTEM",
+		))
 		return updated
 
 	async def get_page(self, game_ident: str, limit: int | None, offset: int = 0) -> tuple[GameMods, int]:
@@ -373,18 +429,32 @@ class GameServerService(ModelService[GameServerModel]):
 			name=name,
 		)
 		logger.debug("Game server created: game_ident={}, client_ident={}, address={}, query_port={}, name={}", game_ident, client_ident, address, query_port, name)
+		self.core.tsl.chronicle_service.add(CreateGameServerChronicleType(
+			game_ident=game_ident, client_ident=client_ident, server_ident=server.ident,
+			address=address, query_port=query_port, name=name, initiator="SYSTEM",
+		))
 		return server
 
 	async def update_for_client(self, game_ident: str, client_ident: str, server_ident: str, **values: Any) -> GameServerModel:
 		server = await self.get_by_client_ident(game_ident, client_ident, server_ident)
 		updated = await self.update_by_id(server.id, **values)
 		logger.debug("Game server updated: game_ident={}, client_ident={}, server_ident={}, updated_fields={}", game_ident, client_ident, server_ident, sorted(values))
+		self.core.tsl.chronicle_service.add(UpdateGameServerChronicleType(
+			game_ident=game_ident, client_ident=client_ident, server_ident=server_ident,
+			new_address=values.get("address"), new_query_port=values.get("query_port"),
+			new_name=values.get("name"), initiator="SYSTEM",
+		))
 		return updated
 
 	async def delete_for_client(self, game_ident: str, client_ident: str, server_ident: str) -> bool:
 		server = await self.get_by_client_ident(game_ident, client_ident, server_ident)
 		deleted = await self.delete_by_id(server.id)
 		logger.debug("Game server deleted: game_ident={}, client_ident={}, server_ident={}, deleted={}", game_ident, client_ident, server_ident, deleted)
+		if deleted:
+			self.core.tsl.chronicle_service.add(DeleteGameServerChronicleType(
+				game_ident=game_ident, client_ident=client_ident, server_ident=server_ident,
+				initiator="SYSTEM",
+			))
 		return deleted
 
 
@@ -458,6 +528,10 @@ class ManifestDownloadSessionService(ModelService[ManifestFileDownloadSession]):
 			possible_vpn=possible_vpn,
 		)
 		logger.debug("Manifest download session created: session_id={}, manifest_id={}, client_id={}, client_version={}, user_os={}, possible_vpn={}", session.ident.hex, manifest_id, client_id, client_version, user_os, possible_vpn)
+		self.core.tsl.chronicle_service.add(CreateManifestDownloadSessionChronicleType(
+			session_id=session.ident.hex, manifest_id=manifest_id, client_version=client_version,
+			client_id=client_id, user_os=user_os, possible_vpn=possible_vpn, initiator="SYSTEM",
+		))
 		return session.ident.hex
 
 	async def complete(self, ident: str) -> bool:
@@ -467,6 +541,9 @@ class ManifestDownloadSessionService(ModelService[ManifestFileDownloadSession]):
 			return False
 		await self.update_by_id(session.id, completed=True, completed_on=_now())
 		logger.debug("Manifest download session completed: session_id={}, manifest_id={}", ident, session.manifest_id)
+		self.core.tsl.chronicle_service.add(CompleteManifestDownloadSessionChronicleType(
+			session_id=session.ident.hex, manifest_id=session.manifest_id, initiator="SYSTEM",
+		))
 		return True
 
 
@@ -500,15 +577,25 @@ class GameDisclaimerService(ModelService[GameMLTextModel]):
 			translation.text = text
 			await translation.save()
 			logger.debug("Game disclaimer translation updated: game_ident={}, language={}, text_length={}", game_ident, langcode, len(text))
+			self.core.tsl.chronicle_service.add(SetGameDisclaimerChronicleType(
+				game_ident=game_ident, langcode=langcode, text=text, initiator="SYSTEM",
+			))
 			return translation
 		translation = await GameMLTextModel.create(game_id=game.id, lang_code=langcode, text=text)
 		logger.debug("Game disclaimer translation created: game_ident={}, language={}, text_length={}", game_ident, langcode, len(text))
+		self.core.tsl.chronicle_service.add(SetGameDisclaimerChronicleType(
+			game_ident=game_ident, langcode=langcode, text=text, initiator="SYSTEM",
+		))
 		return translation
 
 	async def delete_text(self, game_ident: str, langcode: Language) -> bool:
 		game = await self.core.game_service.get_by_ident(game_ident)
 		deleted = bool(await GameMLTextModel.filter(game_id=game.id, lang_code=langcode).delete())
 		logger.debug("Game disclaimer translation deleted: game_ident={}, language={}, deleted={}", game_ident, langcode, deleted)
+		if deleted:
+			self.core.tsl.chronicle_service.add(DeleteGameDisclaimerChronicleType(
+				game_ident=game_ident, langcode=langcode, initiator="SYSTEM",
+			))
 		return deleted
 
 
@@ -558,15 +645,25 @@ class NewsService(ModelService[NewsModel]):
 			translation.text = text
 			await translation.save()
 			logger.debug("News translation updated: news_id={}, language={}, title_length={}, text_length={}", news.ident.hex, langcode, len(title), len(text))
+			self.core.tsl.chronicle_service.add(SetNewsTranslationChronicleType(
+				news_ident=news.ident.hex, langcode=langcode, title=title, text=text, initiator="SYSTEM",
+			))
 			return translation
 		translation = await NewsMLTextModel.create(news_id=news.id, lang_code=langcode, title=title, text=text)
 		logger.debug("News translation created: news_id={}, language={}, title_length={}, text_length={}", news.ident.hex, langcode, len(title), len(text))
+		self.core.tsl.chronicle_service.add(SetNewsTranslationChronicleType(
+			news_ident=news.ident.hex, langcode=langcode, title=title, text=text, initiator="SYSTEM",
+		))
 		return translation
 
 	async def delete_translation(self, news_ident: str | UUID, langcode: Language) -> bool:
 		news = await self.get_by_uuid(news_ident)
 		deleted = bool(await NewsMLTextModel.filter(news_id=news.id, lang_code=langcode).delete())
 		logger.debug("News translation deleted: news_id={}, language={}, deleted={}", news.ident.hex, langcode, deleted)
+		if deleted:
+			self.core.tsl.chronicle_service.add(DeleteNewsTranslationChronicleType(
+				news_ident=news.ident.hex, langcode=langcode, initiator="SYSTEM",
+			))
 		return deleted
 
 
@@ -635,18 +732,35 @@ class GameMapService(ModelService[GameMapModel]):
 			file_manifest_id=file_manifest_id,
 		)
 		logger.debug("Game map created: game_ident={}, mod_ident={}, map_ident={}, name={}, version={}, default={}, file_manifest_id={}", game_ident, mod_ident, ident, name, version, default, file_manifest_id)
+		self.core.tsl.chronicle_service.add(CreateGameMapChronicleType(
+			game_ident=game_ident, mod_ident=mod_ident, map_ident=ident, name=name,
+			author=author, version=version, default=game_map.default, preview=preview,
+			tags=tags or [], file_manifest_id=file_manifest_id, initiator="SYSTEM",
+		))
 		return await self.set_default(game_ident, mod_ident, ident) if default else game_map
 
 	async def update_by_path(self, game_ident: str, mod_ident: str, map_ident: str, **values: Any) -> GameMapModel:
 		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
 		updated = await self.update_by_id(game_map.id, **values)
 		logger.debug("Game map updated: game_ident={}, mod_ident={}, map_ident={}, updated_fields={}", game_ident, mod_ident, map_ident, sorted(values))
+		self.core.tsl.chronicle_service.add(UpdateGameMapChronicleType(
+			game_ident=game_ident, mod_ident=mod_ident, map_ident=map_ident,
+			new_ident=values.get("ident"), new_name=values.get("name"),
+			new_author=values.get("author"), new_version=values.get("version"),
+			new_default=values.get("default"), new_preview=values.get("preview"),
+			new_tags=values.get("tags"), new_file_manifest_id=values.get("file_manifest_id"),
+			initiator="SYSTEM",
+		))
 		return updated
 
 	async def delete_by_path(self, game_ident: str, mod_ident: str, map_ident: str) -> bool:
 		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
 		deleted = await self.delete_by_id(game_map.id)
 		logger.debug("Game map deleted: game_ident={}, mod_ident={}, map_ident={}, deleted={}", game_ident, mod_ident, map_ident, deleted)
+		if deleted:
+			self.core.tsl.chronicle_service.add(DeleteGameMapChronicleType(
+				game_ident=game_ident, mod_ident=mod_ident, map_ident=map_ident, initiator="SYSTEM",
+			))
 		return deleted
 
 	async def get_description(self, game_ident: str, mod_ident: str, map_ident: str, langcode: Language = Language.en) -> str | None:
@@ -660,6 +774,10 @@ class GameMapService(ModelService[GameMapModel]):
 			await GameMapModel.filter(game_mod_id=game_map.game_mod_id).update(default=False)
 		updated = await self.update_by_id(game_map.id, default=default)
 		logger.info("Game map default status changed: game_ident={}, mod_ident={}, map_ident={}, default={}", game_ident, mod_ident, map_ident, default)
+		self.core.tsl.chronicle_service.add(SetGameMapDefaultChronicleType(
+			game_ident=game_ident, mod_ident=mod_ident, map_ident=map_ident,
+			default=default, initiator="SYSTEM",
+		))
 		return updated
 
 	async def set_description(self, game_ident: str, mod_ident: str, map_ident: str,
@@ -670,15 +788,28 @@ class GameMapService(ModelService[GameMapModel]):
 			translation.text = text
 			await translation.save()
 			logger.debug("Game map description updated: game_ident={}, mod_ident={}, map_ident={}, language={}, text_length={}", game_ident, mod_ident, map_ident, langcode, len(text))
+			self.core.tsl.chronicle_service.add(SetGameMapDescriptionChronicleType(
+				game_ident=game_ident, mod_ident=mod_ident, map_ident=map_ident,
+				langcode=langcode, text=text, initiator="SYSTEM",
+			))
 			return translation
 		translation = await MapDescriptionMLTextModel.create(map_id=game_map.id, lang_code=langcode, text=text)
 		logger.debug("Game map description created: game_ident={}, mod_ident={}, map_ident={}, language={}, text_length={}", game_ident, mod_ident, map_ident, langcode, len(text))
+		self.core.tsl.chronicle_service.add(SetGameMapDescriptionChronicleType(
+			game_ident=game_ident, mod_ident=mod_ident, map_ident=map_ident,
+			langcode=langcode, text=text, initiator="SYSTEM",
+		))
 		return translation
 
 	async def delete_description(self, game_ident: str, mod_ident: str, map_ident: str, langcode: Language) -> bool:
 		game_map = await self.get_by_path(game_ident, mod_ident, map_ident)
 		deleted = bool(await MapDescriptionMLTextModel.filter(map_id=game_map.id, lang_code=langcode).delete())
 		logger.debug("Game map description deleted: game_ident={}, mod_ident={}, map_ident={}, language={}, deleted={}", game_ident, mod_ident, map_ident, langcode, deleted)
+		if deleted:
+			self.core.tsl.chronicle_service.add(DeleteGameMapDescriptionChronicleType(
+				game_ident=game_ident, mod_ident=mod_ident, map_ident=map_ident,
+				langcode=langcode, initiator="SYSTEM",
+			))
 		return deleted
 
 	async def get_page(self, game_ident: str, mod_ident: str, limit: int | None,
@@ -750,9 +881,17 @@ class GameMapModeSizeService(ModelService[GameMapModeSizeModel]):
 		if item:
 			updated = await self.update_by_id(item.id, preview=preview)
 			logger.debug("Game map size updated: game_ident={}, mod_ident={}, map_ident={}, mode={}, size={}", game_ident, mod_ident, map_ident, mode, size)
+			self.core.tsl.chronicle_service.add(SetGameMapModeSizeChronicleType(
+				game_ident=game_ident, mod_ident=mod_ident, map_ident=map_ident,
+				mode=mode, size=size, preview=preview, initiator="SYSTEM",
+			))
 			return updated
 		created = await self.create(game_map_id=game_map.id, mode=mode, size=size, preview=preview)
 		logger.debug("Game map size created: game_ident={}, mod_ident={}, map_ident={}, mode={}, size={}", game_ident, mod_ident, map_ident, mode, size)
+		self.core.tsl.chronicle_service.add(SetGameMapModeSizeChronicleType(
+			game_ident=game_ident, mod_ident=mod_ident, map_ident=map_ident,
+			mode=mode, size=size, preview=preview, initiator="SYSTEM",
+		))
 		return created
 
 	async def delete_size(self, game_ident: str, mod_ident: str, map_ident: str, mode: str, size: int) -> bool:
@@ -760,6 +899,11 @@ class GameMapModeSizeService(ModelService[GameMapModeSizeModel]):
 		item = await self._find_one(game_map_id=game_map.id, mode=mode, size=size)
 		deleted = await self.delete_by_id(item.id) if item else False
 		logger.debug("Game map size deletion completed: game_ident={}, mod_ident={}, map_ident={}, mode={}, size={}, deleted={}", game_ident, mod_ident, map_ident, mode, size, deleted)
+		if deleted:
+			self.core.tsl.chronicle_service.add(DeleteGameMapModeSizeChronicleType(
+				game_ident=game_ident, mod_ident=mod_ident, map_ident=map_ident,
+				mode=mode, size=size, initiator="SYSTEM",
+			))
 		return deleted
 
 
@@ -774,15 +918,25 @@ class PermanentNotificationService(ModelService[PermanentNotificationModel]):
 			translation.text = text
 			await translation.save()
 			logger.debug("Permanent notification translation updated: notification_id={}, language={}, text_length={}", notification_id, langcode, len(text))
+			self.core.tsl.chronicle_service.add(SetPermanentNotificationTranslationChronicleType(
+				notification_id=notification_id, langcode=langcode, text=text, initiator="SYSTEM",
+			))
 			return translation
 		translation = await PermanentNotificationMLTextModel.create(notification_id=notification_id, lang_code=langcode, text=text)
 		logger.debug("Permanent notification translation created: notification_id={}, language={}, text_length={}", notification_id, langcode, len(text))
+		self.core.tsl.chronicle_service.add(SetPermanentNotificationTranslationChronicleType(
+			notification_id=notification_id, langcode=langcode, text=text, initiator="SYSTEM",
+		))
 		return translation
 
 	async def delete_translation(self, notification_id: int, langcode: Language) -> bool:
 		await self.get_by_id(notification_id)
 		deleted = bool(await PermanentNotificationMLTextModel.filter(notification_id=notification_id, lang_code=langcode).delete())
 		logger.debug("Permanent notification translation deleted: notification_id={}, language={}, deleted={}", notification_id, langcode, deleted)
+		if deleted:
+			self.core.tsl.chronicle_service.add(DeletePermanentNotificationTranslationChronicleType(
+				notification_id=notification_id, langcode=langcode, initiator="SYSTEM",
+			))
 		return deleted
 
 	async def get_all(self, langcode: Language = Language.en) -> list[PermanentNotificationResponse]:
